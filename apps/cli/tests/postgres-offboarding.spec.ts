@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import type { Client } from '@modelcontextprotocol/client'
 import type { Page } from '@playwright/test'
+import { openClientGrantAction } from './client-controls.js'
 import { friend, operator } from './github-fixture.js'
 import { createInstallation, expect, test as installationTest } from './installation.js'
 import { readInvitationLink, selectInvitationRole } from './invitation-controls.js'
@@ -395,7 +396,7 @@ test('PostgreSQL removal pauses member OAuth and preserves eligible access for i
       const automationGrant = page
         .getByRole('table', { name: 'Client Connection Grants' })
         .getByRole('row', { name: /Studio automation/ })
-      await automationGrant.getByRole('button', { name: 'Edit grant' }).click()
+      await openClientGrantAction(automationGrant)
       await page.getByRole('checkbox', { name: 'search', exact: true }).check()
       await page.getByRole('button', { name: 'Save grant' }).click()
       await expect(automationGrant).toContainText('1 of 1 tools')
