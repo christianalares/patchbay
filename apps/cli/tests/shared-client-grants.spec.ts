@@ -4,6 +4,7 @@ import {
   connectionInventoryOutputSchema,
 } from '@patchbay/contracts'
 import type { Page } from '@playwright/test'
+import { openClientGrantAction } from './client-controls.js'
 import { friend, operator } from './github-fixture.js'
 import { createInstallation, expect, postgresTestStorage, test } from './installation.js'
 import {
@@ -187,7 +188,7 @@ test(`PostgreSQL Client grant edits apply from Clients and Connection Access`, a
             await member.setViewportSize(viewport)
           }
           const clientUrl = member.url()
-          await sharedRow.getByRole('button', { name: 'Edit grant' }).click()
+          await openClientGrantAction(sharedRow)
           const dialog = member.getByRole('dialog', { name: 'Edit grant for Notes Client' })
           const clientForm = dialog.getByRole('group', { name: 'Shared Notes', exact: true })
           await expect(clientForm.getByRole('checkbox', { name: 'search' })).toBeChecked()
@@ -200,7 +201,7 @@ test(`PostgreSQL Client grant edits apply from Clients and Connection Access`, a
               `${url}${memberWorkspace}/connections/${personal.connectionId}/access`,
             )
             const personalRow = sibling.getByRole('row').filter({ hasText: 'Notes Client' })
-            await personalRow.getByRole('button', { name: 'Edit grant' }).click()
+            await openClientGrantAction(personalRow)
             await sibling.getByRole('checkbox', { name: 'fetch', exact: true }).check()
             await sibling.getByRole('button', { name: 'Save grant' }).click()
             await expect(personalRow).toContainText('2 of 2 tools')
@@ -228,7 +229,7 @@ test(`PostgreSQL Client grant edits apply from Clients and Connection Access`, a
           const clientRow = access.getByRole('row').filter({ hasText: 'Notes Client' })
           await expect(clientRow).toHaveCount(1)
           await expect(clientRow).toContainText('2 of 2 tools')
-          await clientRow.getByRole('button', { name: 'Edit grant' }).click()
+          await openClientGrantAction(clientRow)
           const accessForm = member.getByRole('group', { name: 'Shared Notes', exact: true })
           await expect(accessForm.getByRole('checkbox', { name: 'fetch' })).toBeChecked()
           await accessForm.getByRole('checkbox', { name: 'search' }).uncheck()
@@ -237,7 +238,7 @@ test(`PostgreSQL Client grant edits apply from Clients and Connection Access`, a
 
           await member.goto(clientUrl)
           await expect(sharedRow).toContainText('1 of 2 tools')
-          await sharedRow.getByRole('button', { name: 'Edit grant' }).click()
+          await openClientGrantAction(sharedRow)
           await expect(clientForm.getByRole('checkbox', { name: 'search' })).not.toBeChecked()
           await expect(clientForm.getByRole('checkbox', { name: 'fetch' })).toBeChecked()
 
@@ -322,10 +323,9 @@ test(`PostgreSQL Client grant edits reject stale drafts and changes outside curr
           const search = await findTool(mcp, shared.connectionId, 'search')
           await openClientToolAccess(member, url, 'Notes Client')
           const sharedRow = member.getByRole('row').filter({ hasText: 'Shared Notes' })
-          const edit = sharedRow.getByRole('button', { name: 'Edit grant' })
           const fetch = member.getByRole('checkbox', { name: 'fetch', exact: true })
           const save = member.getByRole('button', { name: 'Save grant' })
-          await edit.click()
+          await openClientGrantAction(sharedRow)
           await fetch.check()
 
           const sibling = await member.context().newPage()
@@ -333,7 +333,7 @@ test(`PostgreSQL Client grant edits reject stale drafts and changes outside curr
             await sibling.goto(`${sharedUrl}/access`)
             await expect(sibling.getByText('Owner Notes Client', { exact: true })).toHaveCount(0)
             const row = sibling.getByRole('row').filter({ hasText: 'Notes Client' })
-            await row.getByRole('button', { name: 'Edit grant' }).click()
+            await openClientGrantAction(row)
             await sibling.getByRole('checkbox', { name: 'search', exact: true }).uncheck()
             await sibling.getByRole('button', { name: 'Save grant' }).click()
             await expect(row).toContainText('0 of 2 tools')
@@ -455,8 +455,11 @@ test(`PostgreSQL Client grant edits remove unavailable selections without restor
           await member.goto(`${sharedUrl}/access`)
           const row = member.getByRole('row').filter({ hasText: 'Notes Client' })
           await expect(row).toContainText('1 currently unavailable')
-          const clear = row.getByRole('button', { name: 'Remove unavailable selections' })
-          await expect(clear).toBeVisible()
+          await openClientGrantAction(row, 'Remove unavailable selections')
+          const confirmation = member.getByRole('alertdialog', {
+            name: 'Remove unavailable selections?',
+          })
+          const clear = confirmation.getByRole('button', { name: 'Remove unavailable selections' })
 
           // A removal in one grant cannot target a tool saved on another Connection.
           await member.route(
@@ -476,8 +479,10 @@ test(`PostgreSQL Client grant edits remove unavailable selections without restor
           )
           const [invalid] = await Promise.all([waitForClientGrantSave(member), clear.click()])
           expect(invalid.status()).toBe(409)
-          await expect(member.getByRole('alert')).toContainText('This Client grant changed')
+          await expect(confirmation.getByRole('alert')).toContainText('This Client grant changed')
+          await confirmation.getByRole('button', { name: 'Cancel' }).click()
 
+          await openClientGrantAction(row, 'Remove unavailable selections')
           const [saved] = await Promise.all([waitForClientGrantSave(member), clear.click()])
           expect(saved.status()).toBe(204)
           await expect(row.getByText('1 currently unavailable')).toHaveCount(0)
@@ -497,6 +502,10 @@ test(`PostgreSQL Client grant edits remove unavailable selections without restor
           })
           await expect(unavailable).toContainText('1 saved tool')
           await unavailable.getByRole('button', { name: 'Remove unavailable grant' }).click()
+          await member
+            .getByRole('alertdialog', { name: 'Remove grant?' })
+            .getByRole('button', { name: 'Remove grant', exact: true })
+            .click()
           await expect(unavailable).toHaveCount(0)
 
           await setMemberGrant(page, sharedUrl)
@@ -808,13 +817,15 @@ test('PostgreSQL Client workspace limits pause and resume saved grants within cu
 
           await editLimit.click()
           await personalChoice.uncheck()
-          await expect(editor.getByRole('status')).toContainText('Saving pauses 1 Connection grant')
+          await expect(editor.getByRole('status')).toContainText(
+            'Saving disables 1 Connection grant',
+          )
           await saveLimit.click()
           await expect(editor).toHaveCount(0)
           await expect(limit.getByText('Grant Studio')).toBeVisible()
           await expect(limit.getByText('Personal Workspace')).toHaveCount(0)
           await expect(personalRow).toContainText('1 saved tool')
-          await expect(personalRow).toContainText('Paused by workspace limit')
+          await expect(personalRow).toContainText('Not allowed')
           await member.getByRole('button', { name: 'Add access', exact: true }).click()
           await expect(picker.getByText('There are no additional Connections')).toBeVisible()
           await member.keyboard.press('Escape')
@@ -867,7 +878,19 @@ test('PostgreSQL Client workspace limits pause and resume saved grants within cu
           await personalChoice.uncheck()
           await saveLimit.click()
           await expect(limit.getByText('Personal Workspace')).toHaveCount(0)
-          await personalRow.getByRole('button', { name: 'Remove grant', exact: true }).click()
+          await personalRow
+            .getByRole('button', { name: 'Grant actions for Personal Notes' })
+            .click()
+          await expect(member.getByRole('menuitem', { name: 'Edit grant' })).toBeDisabled()
+          await member.getByRole('menuitem', { name: 'Remove grant', exact: true }).click()
+          const removal = member.getByRole('alertdialog', { name: 'Remove grant?' })
+          await expect(removal).toHaveAccessibleDescription(/Personal Notes.*Scoped Notes Client/)
+          const cancel = removal.getByRole('button', { name: 'Cancel' })
+          await expect(cancel).toBeFocused()
+          await cancel.click()
+          await expect(personalRow).toContainText('1 saved tool')
+          await openClientGrantAction(personalRow, 'Remove grant')
+          await removal.getByRole('button', { name: 'Remove grant', exact: true }).click()
           await expect(personalRow).toHaveCount(0)
           const denied = await member.request.patch(grant.url(), {
             headers: app.headers,
@@ -883,6 +906,13 @@ test('PostgreSQL Client workspace limits pause and resume saved grants within cu
           await expect(limit.getByText('Personal Workspace')).toBeVisible()
           await expect(personalRow).toHaveCount(0)
           await assertToolDenied(mcp, personalSearch)
+
+          await openClientGrantAction(sharedRow, 'Remove grant')
+          await removal.getByRole('button', { name: 'Remove grant', exact: true }).click()
+          await expect(sharedRow).toHaveCount(0)
+          await setMemberGrant(page, sharedUrl)
+          await assertToolDenied(mcp, sharedSearch)
+          await assertToolDenied(mcp, sharedFetch)
         } finally {
           await mcp.close()
         }

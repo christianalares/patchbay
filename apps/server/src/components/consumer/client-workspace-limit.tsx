@@ -87,7 +87,7 @@ export function EditClientWorkspaceLimit({
       <DialogHeader>
         <DialogTitle id={titleId}>Edit workspace limit</DialogTitle>
         <DialogDescription>
-          Excluding a workspace pauses its saved grants. Allow it again to resume the tools you can
+          Excluding a workspace keeps its saved grants. Allow it again to restore the tools you can
           still access.
         </DialogDescription>
       </DialogHeader>
@@ -140,7 +140,7 @@ export function EditClientWorkspaceLimit({
           <div role="status" className="space-y-1 text-sm font-medium">
             {pausedGrants > 0 && (
               <p>
-                Saving pauses {pausedGrants}{' '}
+                Saving disables {pausedGrants}{' '}
                 {pausedGrants === 1 ? 'Connection grant' : 'Connection grants'}.
               </p>
             )}

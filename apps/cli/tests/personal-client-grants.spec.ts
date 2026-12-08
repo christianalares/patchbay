@@ -5,7 +5,7 @@ import {
   consumerInteractionSchema,
 } from '@patchbay/contracts'
 import { z } from 'zod'
-import { openClientAction } from './client-controls.js'
+import { openClientAction, openClientGrantAction } from './client-controls.js'
 import { initialize } from './consumer-installation.js'
 import { createInstallation, expect, postgresTestStorage, test } from './installation.js'
 import {
@@ -399,7 +399,7 @@ test(`PostgreSQL Client consent approves two complete 2,000-tool Connections`, a
           expect(retained.connectionId).toBe(second.connectionId)
           await page.goto(`${url}${workspace}/connections/${first.connectionId}/access`)
           const grant = page.getByRole('table', { name: 'Client Connection Grants' })
-          await grant.getByRole('button', { name: 'Edit grant' }).click()
+          await openClientGrantAction(grant)
           const draft = page.getByRole('group', { name: 'Notes archive', exact: true })
           const search = draft.getByRole('searchbox')
           await search.fill('read note 1999')
