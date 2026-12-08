@@ -15,16 +15,20 @@ import {
 } from './client-grant-data'
 import { PersonalClientLabel } from './personal-client-label'
 
+function closeEditGrant() {
+  modals.popModal('editClientGrant')
+}
+
 export function EditClientGrant({
   target,
   draft,
-  adding = false,
-  onSaved,
+  onBack,
+  onClose = closeEditGrant,
 }: {
   target: ClientGrantTarget
   draft: ClientGrantRow
-  adding?: boolean
-  onSaved?: () => void
+  onBack?: () => void
+  onClose?: () => void
 }) {
   const formId = useId()
   const [pinnedTools, setPinnedTools] = useState(draft.connection.tools)
@@ -58,15 +62,16 @@ export function EditClientGrant({
   const unavailable = accessDenied || (!!access.data && !tools?.length)
   useEffect(() => {
     if (unavailable) {
-      modals.popModal('editClientGrant')
+      onClose()
     }
-  }, [unavailable])
+  }, [unavailable, onClose])
 
   if (!connection || !tools?.length) {
     return null
   }
 
   const selectedIds = new Set(selection)
+  const adding = onBack !== undefined
   const selectedCount = tools.filter(({ id }) => selectedIds.has(id)).length
   const selectionError =
     save.error instanceof RequestResultError &&
@@ -112,19 +117,16 @@ export function EditClientGrant({
                 changes,
               },
               {
-                onSuccess: () => {
-                  modals.popModal('editClientGrant')
-                  onSaved?.()
-                },
+                onSuccess: onClose,
                 onError: async (error) => {
                   if (clientGrantAccessDenied(error)) {
-                    modals.popModal('editClientGrant')
+                    onClose()
                     void access.refetch()
                   } else if (error instanceof RequestResultError) {
                     if (error.code === 'CLIENT_CONSENT_TOOLS_CHANGED') {
                       const refreshed = await access.refetch()
                       if (refreshed.isError) {
-                        modals.popModal('editClientGrant')
+                        onClose()
                       }
                     } else if (error.code === 'CLIENT_GRANT_CHANGED') {
                       void access.refetch()
@@ -137,13 +139,24 @@ export function EditClientGrant({
         />
       </div>
       <DialogFooter className="sm:flex-wrap">
+        {onBack && (
+          <Button
+            type="button"
+            variant="outline"
+            className="sm:mr-auto"
+            disabled={save.isPending}
+            onClick={onBack}
+          >
+            Back
+          </Button>
+        )}
         {save.error && (
           <Button
             type="button"
             variant="outline"
             disabled={save.isPending}
             onClick={() => {
-              modals.popModal('editClientGrant')
+              onClose()
               void access.refetch()
             }}
           >
