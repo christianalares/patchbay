@@ -18,6 +18,7 @@ export function ClientGrantForm({
   error,
   selectionError,
   onSubmit,
+  onSelectionChange,
 }: {
   id: string
   connection: Connection
@@ -26,6 +27,7 @@ export function ClientGrantForm({
   error: string | undefined
   selectionError: string | undefined
   onSubmit: (input: GrantChanges) => void
+  onSelectionChange?: ((selectedIds: string[]) => void) | undefined
 }) {
   const defaultValues: GrantChanges = { changes: {} }
   const form = useForm({
@@ -65,19 +67,20 @@ export function ClientGrantForm({
           const allSelected = selectedCount === connection.tools.length
 
           function setTools(tools: Connection['tools'], selected: boolean) {
-            field.handleChange((current) => {
-              const changes = { ...current }
-
-              for (const { id, revision } of tools) {
-                if (selected === selectedIds.has(id)) {
-                  delete changes[id]
-                } else {
-                  changes[id] = selected ? { selected: true, revision } : { selected: false }
-                }
+            const changes = { ...form.getFieldValue('changes') }
+            for (const { id, revision } of tools) {
+              if (selected === selectedIds.has(id)) {
+                delete changes[id]
+              } else {
+                changes[id] = selected ? { selected: true, revision } : { selected: false }
               }
-
-              return changes
-            })
+            }
+            field.handleChange(changes)
+            onSelectionChange?.(
+              connection.tools
+                .filter(({ id }) => changes[id]?.selected ?? selectedIds.has(id))
+                .map(({ id }) => id),
+            )
           }
 
           return (

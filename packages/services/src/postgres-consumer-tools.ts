@@ -71,6 +71,7 @@ import { invokeRemoteTool } from './tool-invocation.js'
 import { effectiveClassification, effectiveToolPolicy } from './tool-policy.js'
 import { prepareOpenapi, validateToolValue } from './tool-preparation.js'
 import { toolSearchPage } from './tool-search-page.js'
+import { clientAllowsWorkspace } from './user-client-authorizations.js'
 import { createWorkspaceActivity } from './workspace-activity.js'
 
 type Connection = typeof connection.$inferSelect
@@ -159,7 +160,10 @@ export function createPostgresConsumerTools(
     workspaceId: string,
   ) {
     const clientSelections = auth.connectionGrants?.[saved.id]
-    if (auth.connectionGrants && !clientSelections) {
+    if (
+      !clientAllowsWorkspace(auth.allowedWorkspaceIds, workspaceId) ||
+      (auth.connectionGrants && !clientSelections)
+    ) {
       throw toolUnavailable()
     }
 

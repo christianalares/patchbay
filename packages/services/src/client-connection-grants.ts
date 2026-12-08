@@ -54,6 +54,7 @@ export function workspaceClientGrantRemovals(
 type ClientGrantTool = {
   connectionId: string
   connectionName: string
+  workspaceId: string
   workspaceName: string | null
   provider: Parameters<typeof bundledWorkspaceProviderId>[0]
   toolId: string
@@ -78,6 +79,7 @@ export function consentConnections(rows: ClientGrantTool[]) {
       entry = {
         id: row.connectionId,
         name: row.connectionName,
+        workspaceId: row.workspaceId,
         workspaceName: row.workspaceName,
         bundledProviderId: bundledWorkspaceProviderId(row.provider) ?? null,
         tools: [],
