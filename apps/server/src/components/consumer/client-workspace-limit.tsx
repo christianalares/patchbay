@@ -1,22 +1,23 @@
 import { useMutation } from '@tanstack/react-query'
 import { useId, useState } from 'react'
 import { mutationOptions } from '../../mutations'
+import { modals } from '../../overlays'
 import { Badge } from '../ui/badge'
 import { Button } from '../ui/button'
 import { Checkbox } from '../ui/checkbox'
+import {
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '../ui/dialog'
 import { type ClientGrantEditor, clientGrantWorkspaceLabel } from './client-grant-data'
 
 type Limit = NonNullable<ClientGrantEditor['workspaceLimit']>
 
-export function ClientWorkspaceLimit({
-  limit,
-  editing,
-  onEdit,
-}: {
-  limit: Limit
-  editing: boolean
-  onEdit: () => void
-}) {
+export function ClientWorkspaceLimit({ limit, onEdit }: { limit: Limit; onEdit: () => void }) {
   const allowed = limit.workspaces.filter(({ id }) => limit.allowedWorkspaceIds?.includes(id))
 
   return (
@@ -38,7 +39,7 @@ export function ClientWorkspaceLimit({
           <span className="text-sm text-muted-foreground">None</span>
         )}
       </div>
-      <Button type="button" size="sm" variant="outline" aria-expanded={editing} onClick={onEdit}>
+      <Button type="button" size="sm" variant="outline" aria-haspopup="dialog" onClick={onEdit}>
         Edit limit
       </Button>
     </section>
@@ -49,16 +50,15 @@ export function EditClientWorkspaceLimit({
   personalId,
   authorizationId,
   limit,
-  onClose,
   onRefresh,
 }: {
   personalId: string
   authorizationId: string
   limit: Limit
-  onClose: () => void
   onRefresh: () => void
 }) {
   const titleId = useId()
+  const formId = useId()
   const [original] = useState(limit)
   const [allowed, setAllowed] = useState(
     () => new Set(original.allowedWorkspaceIds ?? original.workspaces.map(({ id }) => id)),
@@ -74,77 +74,89 @@ export function EditClientWorkspaceLimit({
     original.allowedWorkspaceIds.some((id) => !allowed.has(id))
 
   return (
-    <form
-      aria-labelledby={titleId}
-      className="space-y-3 rounded-lg border bg-card p-3"
-      onSubmit={(event) => {
-        event.preventDefault()
-        if (changed && !save.isPending && !save.error) {
-          save.mutate(
-            {
-              personalId,
-              authorizationId,
-              workspaceIds: [...allowed],
-              revision: original.revision,
-            },
-            { onSuccess: onClose },
-          )
-        }
-      }}
+    <DialogContent
+      className="max-h-[calc(100dvh-2rem)] grid-rows-[auto_minmax(0,1fr)_auto] sm:max-w-lg"
+      showCloseButton={!save.isPending}
     >
-      <h2 id={titleId} className="text-sm font-semibold">
-        Edit workspace limit
-      </h2>
-      <fieldset className="divide-y rounded-md border">
-        <legend className="sr-only">Allowed workspaces</legend>
-        {original.workspaces.map(({ id, name, kind }) => (
-          <label
-            key={id}
-            htmlFor={`${titleId}-${id}`}
-            className="flex cursor-pointer items-center gap-3 px-3 py-2 text-sm"
-          >
-            <Checkbox
-              id={`${titleId}-${id}`}
-              checked={allowed.has(id)}
-              disabled={save.isPending}
-              onCheckedChange={(checked) => {
-                const next = new Set(allowed)
-                if (checked) {
-                  next.add(id)
-                } else {
-                  next.delete(id)
-                }
-                setAllowed(next)
-              }}
-            />
-            {clientGrantWorkspaceLabel(kind === 'personal' ? null : name)}
-          </label>
-        ))}
-      </fieldset>
-      <p className="text-sm text-muted-foreground">
-        Allowing a workspace makes its Connections available to grant.
-      </p>
-      {removedGrants > 0 && (
-        <p role="status" className="text-sm font-medium">
-          Saving removes {removedGrants}{' '}
-          {removedGrants === 1 ? 'Connection grant' : 'Connection grants'}.
-        </p>
-      )}
-      {save.error && (
-        <p role="alert" className="text-sm text-destructive">
-          {save.error.message}
-        </p>
-      )}
-      <div className="flex flex-wrap justify-end gap-2">
-        <Button type="button" variant="outline" disabled={save.isPending} onClick={onClose}>
+      <DialogHeader>
+        <DialogTitle id={titleId}>Edit workspace limit</DialogTitle>
+        <DialogDescription>
+          Allowing a workspace makes its Connections available to grant.
+        </DialogDescription>
+      </DialogHeader>
+      <form
+        id={formId}
+        aria-labelledby={titleId}
+        className="-mx-6 space-y-3 overflow-y-auto px-6 py-1"
+        onSubmit={(event) => {
+          event.preventDefault()
+          if (changed && !save.isPending && !save.error) {
+            save.mutate(
+              {
+                personalId,
+                authorizationId,
+                workspaceIds: [...allowed],
+                revision: original.revision,
+              },
+              { onSuccess: () => modals.popModal('editClientWorkspaceLimit') },
+            )
+          }
+        }}
+      >
+        <fieldset className="divide-y rounded-md border">
+          <legend className="sr-only">Allowed workspaces</legend>
+          {original.workspaces.map(({ id, name, kind }) => (
+            <label
+              key={id}
+              htmlFor={`${titleId}-${id}`}
+              className="flex cursor-pointer items-center gap-3 px-3 py-2 text-sm"
+            >
+              <Checkbox
+                id={`${titleId}-${id}`}
+                checked={allowed.has(id)}
+                disabled={save.isPending}
+                onCheckedChange={(checked) => {
+                  const next = new Set(allowed)
+                  if (checked) {
+                    next.add(id)
+                  } else {
+                    next.delete(id)
+                  }
+                  setAllowed(next)
+                }}
+              />
+              {clientGrantWorkspaceLabel(kind === 'personal' ? null : name)}
+            </label>
+          ))}
+        </fieldset>
+        {removedGrants > 0 && (
+          <p role="status" className="text-sm font-medium">
+            Saving removes {removedGrants}{' '}
+            {removedGrants === 1 ? 'Connection grant' : 'Connection grants'}.
+          </p>
+        )}
+        {save.error && (
+          <p role="alert" className="text-sm text-destructive">
+            {save.error.message}
+          </p>
+        )}
+      </form>
+      <DialogFooter className="sm:flex-wrap">
+        <DialogClose render={<Button variant="outline" disabled={save.isPending} />}>
           Cancel
-        </Button>
+        </DialogClose>
         {save.error ? (
-          <Button type="button" onClick={onRefresh}>
+          <Button
+            type="button"
+            onClick={() => {
+              modals.popModal('editClientWorkspaceLimit')
+              onRefresh()
+            }}
+          >
             Discard draft and refresh access
           </Button>
         ) : (
-          <Button type="submit" disabled={!changed || save.isPending}>
+          <Button type="submit" form={formId} disabled={!changed || save.isPending}>
             {save.isPending
               ? 'Saving…'
               : removedGrants > 0
@@ -152,7 +164,7 @@ export function EditClientWorkspaceLimit({
                 : 'Save limit'}
           </Button>
         )}
-      </div>
-    </form>
+      </DialogFooter>
+    </DialogContent>
   )
 }

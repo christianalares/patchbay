@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { useId, useState } from 'react'
+import { useId } from 'react'
 import { type MutationInput, mutationOptions } from '../../mutations'
 import { modals } from '../../overlays'
 import { queryOptions } from '../../queries'
@@ -12,35 +12,22 @@ import { Badge } from '../ui/badge'
 import { Button } from '../ui/button'
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/table'
 
-import { AddClientAccess } from './add-client-access'
 import {
   type ClientGrantEditor,
-  type ClientGrantRow,
   type ClientGrantTarget,
   clientGrantAccessDenied,
   clientGrantWorkspaceLabel,
+  grantRows,
+  hasClientGrant,
 } from './client-grant-data'
-import { ClientWorkspaceLimit, EditClientWorkspaceLimit } from './client-workspace-limit'
+import { ClientWorkspaceLimit } from './client-workspace-limit'
 import { PersonalClientLabel } from './personal-client-label'
 
 type SavedGrant = ClientGrantEditor['clients'][number]['unavailableGrants'][number]
 type GrantChanges = MutationInput['consumer']['saveClientGrant']['changes']
 
-function grantRows({ clients, connections }: ClientGrantEditor): ClientGrantRow[] {
-  const byId = new Map(connections.map((connection) => [connection.id, connection]))
-
-  return clients.flatMap(({ id, label, grants }) => {
-    return grants.flatMap((grant) => {
-      const connection = byId.get(grant.connectionId)
-
-      return connection ? [{ client: { id, label }, grant, connection }] : []
-    })
-  })
-}
-
 export function ClientConnectionGrants({ target }: { target: ClientGrantTarget }) {
   const sectionId = useId()
-  const [panel, setPanel] = useState<'add' | 'limit'>()
   const access = useQuery(queryOptions.consumer.clientGrantEditor(target))
   const save = useMutation(mutationOptions.consumer.saveClientGrant())
   const accessDenied = clientGrantAccessDenied(access.error)
@@ -49,12 +36,7 @@ export function ClientConnectionGrants({ target }: { target: ClientGrantTarget }
   const client = connectionView ? undefined : editor?.clients[0]
   const limit = editor?.workspaceLimit
   const allRows = editor ? grantRows(editor) : []
-  const rows = connectionView
-    ? allRows
-    : allRows.filter(({ grant }) => grant.selected.length || grant.unavailableToolIds.length)
-  const choices = allRows.filter(
-    ({ grant }) => !grant.selected.length && !grant.unavailableToolIds.length,
-  )
+  const rows = connectionView ? allRows : allRows.filter(hasClientGrant)
   const activeWorkspaces = new Map(
     rows
       .filter(({ grant }) => grant.selected.length > 0)
@@ -125,8 +107,8 @@ export function ClientConnectionGrants({ target }: { target: ClientGrantTarget }
           {client && (
             <Button
               type="button"
-              aria-expanded={panel === 'add'}
-              onClick={() => setPanel(panel === 'add' ? undefined : 'add')}
+              aria-haspopup="dialog"
+              onClick={() => modals.pushModal('addClientAccess', { target })}
             >
               Add access
             </Button>
@@ -147,28 +129,14 @@ export function ClientConnectionGrants({ target }: { target: ClientGrantTarget }
       {client && limit && (
         <ClientWorkspaceLimit
           limit={limit}
-          editing={panel === 'limit'}
-          onEdit={() => setPanel(panel === 'limit' ? undefined : 'limit')}
-        />
-      )}
-      {client && limit && panel === 'limit' && (
-        <EditClientWorkspaceLimit
-          personalId={target.personalId}
-          authorizationId={client.id}
-          limit={limit}
-          onClose={() => setPanel(undefined)}
-          onRefresh={() => {
-            setPanel(undefined)
-            void access.refetch()
+          onEdit={() => {
+            modals.pushModal('editClientWorkspaceLimit', {
+              personalId: target.personalId,
+              authorizationId: client.id,
+              limit,
+              onRefresh: () => void access.refetch(),
+            })
           }}
-        />
-      )}
-      {client && panel === 'add' && (
-        <AddClientAccess
-          target={target}
-          choices={choices}
-          activeWorkspaceIds={[...activeWorkspaces.keys()]}
-          onClose={() => setPanel(undefined)}
         />
       )}
       {editor && save.error && (

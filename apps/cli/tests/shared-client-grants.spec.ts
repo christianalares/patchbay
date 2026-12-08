@@ -84,7 +84,7 @@ async function openClientToolAccess(page: Page, url: string, label: string) {
 
 async function chooseClientConnection(page: Page, workspace: string, connection: string) {
   await page.getByRole('button', { name: 'Add access', exact: true }).click()
-  const picker = page.getByRole('region', { name: 'Add access', exact: true })
+  const picker = page.getByRole('dialog', { name: 'Add access', exact: true })
   const workspaceSelect = picker.getByRole('combobox', { name: 'Workspace' })
   if ((await workspaceSelect.textContent())?.trim() !== workspace) {
     await workspaceSelect.click()
@@ -93,6 +93,8 @@ async function chooseClientConnection(page: Page, workspace: string, connection:
   await picker.getByRole('combobox', { name: 'Connection' }).click()
   await page.getByRole('option', { name: connection, exact: true }).click()
   await picker.getByRole('button', { name: 'Choose tools' }).click()
+  await expect(page.getByRole('dialog', { name: /Grant tools to/ })).toBeVisible()
+  await expect(page.getByRole('dialog')).toHaveCount(1)
 }
 
 function waitForClientGrantSave(page: Page) {
@@ -775,7 +777,7 @@ test('PostgreSQL Client workspace limits revoke grants and block additions from 
           const sharedRow = member.getByRole('row').filter({ hasText: 'Shared Notes' })
           const limit = member.getByRole('region', { name: 'Workspace limit' })
           const editLimit = limit.getByRole('button', { name: 'Edit limit' })
-          const editor = member.getByRole('form', { name: 'Edit workspace limit' })
+          const editor = member.getByRole('dialog', { name: 'Edit workspace limit' })
           const personalChoice = editor.getByRole('checkbox', { name: 'Personal Workspace' })
 
           await expect(personalRow).toContainText('2 of 2 tools')
@@ -791,8 +793,10 @@ test('PostgreSQL Client workspace limits revoke grants and block additions from 
           await expect(limit.getByText('Personal Workspace')).toHaveCount(0)
           await expect(personalRow).toHaveCount(0)
           await member.getByRole('button', { name: 'Add access', exact: true }).click()
-          await expect(member.getByText('There are no additional Connections')).toBeVisible()
-          await member.getByRole('button', { name: 'Close', exact: true }).click()
+          const picker = member.getByRole('dialog', { name: 'Add access', exact: true })
+          await expect(picker.getByText('There are no additional Connections')).toBeVisible()
+          await member.keyboard.press('Escape')
+          await expect(picker).toHaveCount(0)
 
           app.upstream.calls.length = 0
           await assertToolDenied(mcp, personalSearch)
@@ -818,7 +822,13 @@ test('PostgreSQL Client workspace limits revoke grants and block additions from 
           await assertToolDenied(mcp, personalSearch)
 
           await chooseClientConnection(member, 'Personal Workspace', 'Personal Notes')
-          await member.getByRole('checkbox', { name: 'search', exact: true }).check()
+          const toolPicker = member.getByRole('dialog', { name: /Grant tools to/ })
+          await toolPicker.getByRole('button', { name: 'Back' }).click()
+          await expect(picker.getByRole('combobox', { name: 'Connection' })).toContainText(
+            'Personal Notes',
+          )
+          await picker.getByRole('button', { name: 'Choose tools' }).click()
+          await toolPicker.getByRole('checkbox', { name: 'search', exact: true }).check()
           const [grant] = await Promise.all([
             waitForClientGrantSave(member),
             member.getByRole('button', { name: 'Grant 1 tool in Personal Workspace' }).click(),

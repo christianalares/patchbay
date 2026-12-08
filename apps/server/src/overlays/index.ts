@@ -1,5 +1,7 @@
 import { createPushModal } from 'pushmodal/base-ui'
 import { RemoveConnection } from '../components/connections/remove-connection'
+import { AddClientAccess } from '../components/consumer/add-client-access'
+import { EditClientWorkspaceLimit } from '../components/consumer/client-workspace-limit'
 import { DeletePersonalAuthorization } from '../components/consumer/delete-personal-authorization'
 import { EditClientGrant } from '../components/consumer/edit-client-grant'
 import { EditPersonalAuthorization } from '../components/consumer/edit-personal-authorization'
@@ -15,8 +17,10 @@ import { RemoveWorkspaceMember } from '../components/workspaces/remove-workspace
 export const modals = createPushModal({
   Wrapper: Dialog,
   modals: {
+    addClientAccess: AddClientAccess,
     createInvitation: CreateInvitation,
     editClientGrant: EditClientGrant,
+    editClientWorkspaceLimit: EditClientWorkspaceLimit,
     editPersonalAuthorization: EditPersonalAuthorization,
     shareInvitation: ShareInvitation,
   },
