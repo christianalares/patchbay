@@ -25,6 +25,7 @@ import {
   toolUnavailable,
 } from './consumer-tools.js'
 import type { PostgresDatabase } from './postgres-database.js'
+import { readSkillLocalSyncPrefix } from './postgres-skill-local-sync-prefix.js'
 import {
   createClientSkill,
   getClientSkill,
@@ -69,7 +70,7 @@ function skillTool(
 const listTool = skillTool(
   '4a5578ac-f045-4fc6-84f4-d41ce5ec93d5',
   'skills.list',
-  'List Enabled skills in your Personal Workspace by default. Write access permits an explicit Disabled list with status: "disabled". Follow nextCursor until complete is true. Use skills.get with the listed skillId, revision and status to read its files.',
+  'List Enabled skills in your Personal Workspace by default. Write access permits an explicit Disabled list with status: "disabled". Follow nextCursor until complete is true. Use skills.get with the listed skillId, revision and status to read its files. When the User asks for local sync, use the Enabled catalog and write a private temporary JSON file with version: 1 and sources. For each configured MCP entry, include sourceKey, ordered pages of { requestCursor, result } (starting with null), and bundles containing the exact skills.get results. Run patchbay skills sync --from FILE and remove the temporary file afterward. Codex uses ~/.agents/skills by default. For another Client, confirm its absolute Skills directory with the User and pass --directory PATH. Relist and fetch fresh pinned bundles if the catalog changes.',
   skillListInputSchema,
   skillListOutputSchema,
   'read-only',
@@ -250,7 +251,8 @@ export function createSkillToolService(
         const input = parseInput(skillListInputSchema, args.arguments)
         requireSkillStatusAccess(input.status, access)
         const entries = await listClientSkills(db, toolScope, input.status === 'enabled')
-        const localSyncPrefix = null
+        const localSyncPrefix =
+          input.status === 'enabled' ? await readSkillLocalSyncPrefix(db, auth.workspaceId) : null
         const binding = JSON.stringify([
           context.authorizationId,
           context.resource,

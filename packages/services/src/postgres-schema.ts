@@ -206,12 +206,17 @@ export const workspace = pgTable(
       .unique()
       .references(() => collaborativeOrganization.id),
     shortcutPrefix: text('shortcut_prefix'),
+    skillLocalSyncPrefix: text('skill_local_sync_prefix'),
   },
   (table) => {
     return [
       check(
         'workspace_owner_kind',
         sql`(${table.personalOwnerId} IS NULL) != (${table.organizationId} IS NULL)`,
+      ),
+      check(
+        'workspace_skill_local_sync_prefix',
+        sql`${table.skillLocalSyncPrefix} IS NULL OR (${table.personalOwnerId} IS NOT NULL AND char_length(${table.skillLocalSyncPrefix}) <= 24 AND ${table.skillLocalSyncPrefix} COLLATE "C" ~ '^[a-z0-9]+(-[a-z0-9]+)*$')`,
       ),
     ]
   },

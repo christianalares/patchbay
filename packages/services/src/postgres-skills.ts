@@ -17,6 +17,10 @@ import type { ConsumerToolAuthority } from './consumer-tools.js'
 import { toolUnavailable } from './consumer-tools.js'
 import type { PostgresDatabase } from './postgres-database.js'
 import { personalSkill, userClientSkillAccess } from './postgres-schema.js'
+import {
+  readSkillLocalSyncPrefix,
+  setSkillLocalSyncPrefix,
+} from './postgres-skill-local-sync-prefix.js'
 import { readSkillFile, validateSkillBundle } from './skill-bundles.js'
 import type { UserClientAuthority } from './user-client-authorizations.js'
 
@@ -311,6 +315,9 @@ function skillUnavailable() {
 
 export function createPostgresSkills(storage: PostgresDatabase) {
   return {
+    setLocalSyncPrefix(authority: UserClientAuthority, input: unknown) {
+      return setSkillLocalSyncPrefix(storage, authority, input)
+    },
     library(authority: UserClientAuthority, input: unknown) {
       return storage.transaction(async (db) => {
         const { personalId, skillId, status } = skillLibraryInputSchema.parse(input)
@@ -321,9 +328,11 @@ export function createPostgresSkills(storage: PostgresDatabase) {
         }
         const enabled = bundle?.enabled ?? status === 'enabled'
         const skills = await catalog(db, authority.personalId, enabled)
+        const localSyncPrefix = await readSkillLocalSyncPrefix(db, authority.personalId)
         return {
           status: enabled ? ('enabled' as const) : ('disabled' as const),
           skills,
+          localSyncPrefix,
           files: bundle?.files.map(({ path, content }) => ({
             ...readSkillFile({ path, content }),
             size: Buffer.byteLength(content, 'base64'),

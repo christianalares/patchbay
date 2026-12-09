@@ -7,6 +7,7 @@ import { defaultServerPort } from '@patchbay/services'
 import { isOperationError, OperationError, tryCatch } from '@patchbay/utils'
 import { backupCommand } from './backup-command.js'
 import { operatorCommand } from './operator-command.js'
+import { skillSyncCommand } from './skill-sync-command.js'
 
 async function main() {
   const [command, ...args] = process.argv.slice(2)
@@ -20,6 +21,7 @@ async function main() {
 
   patchbay serve [--host HOST] [--port PORT] [--origin URL] [--mcp-origin URL --mcp-port PORT]
   patchbay status [--url URL] [--json]
+  patchbay skills sync --from FILE [--directory ABSOLUTE_DIRECTORY]
   patchbay operator setup [--output PRIVATE_FILE] [--json]
   patchbay operator signup --public-signup on|off [--json]
   patchbay backup export --output NEW_FILE [--origin URL] [--backup-secret-stdin|--backup-secret-file PATH]
@@ -43,6 +45,12 @@ For loopback HTTP OAuth development, use --dev-consumer-oauth.
 
   if (command === 'operator') {
     await operatorCommand(args)
+
+    return
+  }
+
+  if (command === 'skills') {
+    await skillSyncCommand(args)
 
     return
   }
@@ -105,7 +113,7 @@ For loopback HTTP OAuth development, use --dev-consumer-oauth.
 
   throw new OperationError(
     'COMMAND_INVALID',
-    'Run patchbay --help for serving, status, operator setup, and backup commands.',
+    'Run patchbay --help for serving, status, Skills sync, operator setup, and backup commands.',
   )
 }
 

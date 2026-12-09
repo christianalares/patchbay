@@ -46,6 +46,10 @@ export function hasPostgresSkills(appliedMigrations: number) {
   return appliedMigrations >= 16
 }
 
+export function hasPostgresSkillLocalSyncPrefix(appliedMigrations: number) {
+  return appliedMigrations >= 17
+}
+
 export function postgresMigrations() {
   return readMigrationFiles({ migrationsFolder })
 }

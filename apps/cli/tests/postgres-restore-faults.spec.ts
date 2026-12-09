@@ -92,6 +92,7 @@ test('PostgreSQL restore refuses foreign data and preserves a matching stage aft
       DROP TABLE workspace_invitation_consent, collaborative_invitation,
         account_invitation, upstream_oauth_attempt, personal_skill, user_client_skill_access;
       ALTER TABLE connection DROP COLUMN openapi_document;
+      ALTER TABLE workspace DROP COLUMN skill_local_sync_prefix;
       DELETE FROM drizzle.__drizzle_migrations WHERE id >= 4;
     `)
     const exported = await cli(exportArgs, source.url, restoreBackupSecret)

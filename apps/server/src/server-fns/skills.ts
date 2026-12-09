@@ -1,4 +1,8 @@
-import { dashboardSkillSetStatusSchema, skillLibraryInputSchema } from '@patchbay/contracts'
+import {
+  dashboardSkillSetStatusSchema,
+  skillLibraryInputSchema,
+  skillLocalSyncPrefixInputSchema,
+} from '@patchbay/contracts'
 import { createServerFn } from '@tanstack/react-start'
 import { getRequest } from '@tanstack/react-start/server'
 import { assertCollaborativeMutation } from '../../runtime/collaborative-request'
@@ -27,5 +31,18 @@ export const setStatus = createServerFn({ method: 'POST' })
       const authority = await identity.clientAuthority(headers)
 
       return skills.setStatus(authority, data)
+    })
+  })
+
+export const setLocalSyncPrefix = createServerFn({ method: 'POST' })
+  .validator(skillLocalSyncPrefixInputSchema)
+  .handler(({ context, data }) => {
+    return result(async () => {
+      const { headers } = getRequest()
+      assertCollaborativeMutation(headers, context.origin)
+      const { identity, skills } = workspaceServices(context)
+      const authority = await identity.clientAuthority(headers)
+
+      return skills.setLocalSyncPrefix(authority, data)
     })
   })

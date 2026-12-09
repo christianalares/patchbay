@@ -1,4 +1,7 @@
-import type { dashboardSkillSetStatusSchema } from '@patchbay/contracts'
+import type {
+  dashboardSkillSetStatusSchema,
+  skillLocalSyncPrefixInputSchema,
+} from '@patchbay/contracts'
 import { mutationOptions } from '@tanstack/react-query'
 import { RequestResultError, unwrapRequestResult } from '../lib/request-result'
 import { queryOptions } from '../queries'
@@ -23,6 +26,24 @@ export function setStatus() {
           queryKey: queryOptions.skills.libraryKey(personalId),
         })
       }
+    },
+  })
+}
+
+export function setLocalSyncPrefix() {
+  return mutationOptions({
+    mutationFn: async (input: typeof skillLocalSyncPrefixInputSchema._input) => {
+      const result = await serverFns.skills.setLocalSyncPrefix({
+        data: input,
+        headers: { 'X-Patchbay-Request': '1' },
+      })
+
+      return unwrapRequestResult(result)
+    },
+    onSuccess: (_saved, { personalId }, _result, context) => {
+      return context.client.invalidateQueries({
+        queryKey: queryOptions.skills.libraryKey(personalId),
+      })
     },
   })
 }

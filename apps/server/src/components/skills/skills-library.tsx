@@ -12,6 +12,7 @@ import { PageMain } from '../page'
 import { Badge } from '../ui/badge'
 import { buttonVariants } from '../ui/button'
 import { SkillFileTree } from './skill-file-tree'
+import { SkillLocalSyncBadge, SkillLocalSyncName, SkillLocalSyncSettings } from './skill-local-sync'
 import {
   SkillEnabledSwitch,
   SkillRowStatusAction,
@@ -62,7 +63,7 @@ export function SkillsLibrary({
     )
   }
 
-  const { skills, files } = library.data
+  const { skills, files, localSyncPrefix } = library.data
   const selectedSkill = skills.find((skill) => skill.skillId === skillId)
   const file = files?.find(({ path }) => path === filePath)
   return (
@@ -76,6 +77,7 @@ export function SkillsLibrary({
           <h2 className="text-sm font-semibold">{personalWorkspaceName}</h2>
           <SkillStatusFilter status={library.data.status} />
         </div>
+        <SkillLocalSyncSettings personalId={personalId} prefix={localSyncPrefix} />
         <ul className="space-y-1 p-3">
           {skills.map((skill) => {
             const active = skill.skillId === skillId
@@ -106,6 +108,7 @@ export function SkillsLibrary({
                       className="text-muted-foreground"
                     />
                     <span className="truncate">{skill.name}</span>
+                    <SkillLocalSyncBadge prefix={localSyncPrefix} />
                     {!skill.enabled && (
                       <Badge variant="muted" className="ml-auto">
                         Disabled
@@ -152,6 +155,7 @@ export function SkillsLibrary({
                 />
               }
             />
+            <SkillLocalSyncName name={selectedSkill.name} prefix={localSyncPrefix} />
           </div>
         )}
         {setStatusMutation.error && (

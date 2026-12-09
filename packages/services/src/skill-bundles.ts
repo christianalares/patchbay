@@ -1,5 +1,6 @@
 import { isUtf8 } from 'node:buffer'
 import {
+  localSkillName,
   type SkillFile,
   skillBundleByteLimit,
   skillDescriptionSchema,
@@ -7,7 +8,7 @@ import {
   skillRootFile,
 } from '@patchbay/contracts'
 import { OperationError, tryCatch } from '@patchbay/utils'
-import { Composer, CST, isMap, Parser, visit } from 'yaml'
+import { Composer, CST, isMap, isScalar, Parser, visit } from 'yaml'
 
 const windowsDeviceName = /^(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³]|CONIN\$|CONOUT\$)$/i
 const invalidPathCharacters = /[<>:"\\|?*\p{Cc}\p{Cs}]/u
@@ -80,7 +81,13 @@ async function metadata(source: string) {
   if (!name.success || !description.success) {
     throw invalidBundle('SKILL.md needs a portable name and a non-blank description.')
   }
-  return { name: name.data, description: description.data }
+  const nameNode = document.get('name', true)
+  return {
+    name: name.data,
+    description: description.data,
+    nameNode,
+    offset: yaml[0].indexOf('\n') + 1,
+  }
 }
 
 function parseFrontmatter(source: string) {
@@ -122,7 +129,7 @@ function parseFrontmatter(source: string) {
   return document
 }
 
-export async function validateSkillBundle(files: SkillFile[]) {
+async function parseSkillBundle(files: SkillFile[]) {
   const entries = new Map<string, 'file' | 'directory'>()
   let source: string | undefined
   let total = 0
@@ -142,7 +149,53 @@ export async function validateSkillBundle(files: SkillFile[]) {
     throw invalidBundle('Include one UTF-8 SKILL.md at the root of the skill bundle.')
   }
   const fields = await metadata(source)
-  return { ...fields, files: stored }
+  return { ...fields, source, files: stored }
+}
+
+export async function validateSkillBundle(files: SkillFile[]) {
+  const { name, description, files: stored } = await parseSkillBundle(files)
+  return { name, description, files: stored }
+}
+
+export async function prepareLocalSkillBundle(files: SkillFile[], prefix: string | null) {
+  const {
+    name,
+    description,
+    nameNode,
+    offset,
+    source,
+    files: stored,
+  } = await parseSkillBundle(files)
+  const proposed = localSkillName(name, prefix)
+  const installedName =
+    skillNameSchema.safeParse(proposed).success && !windowsDeviceName.test(proposed)
+      ? proposed
+      : null
+
+  if (installedName && installedName !== name) {
+    if (!isScalar(nameNode) || !nameNode.range) {
+      throw invalidBundle('SKILL.md must contain a scalar name.')
+    }
+
+    const [start, end] = nameNode.range
+    const value = source.slice(offset + start, offset + end)
+    let updated = installedName
+    if (nameNode.type === 'QUOTE_SINGLE' || nameNode.type === 'QUOTE_DOUBLE') {
+      updated = `${value[0]}${installedName}${value[0]}`
+    } else if (nameNode.type === 'BLOCK_FOLDED' || nameNode.type === 'BLOCK_LITERAL') {
+      // The portable value occupies one content line. Keep the header, comments and chomping.
+      updated = value.replace(/^([ \t]+)[a-z0-9-]+(?=\r?$)/m, `$1${installedName}`)
+    }
+
+    const root = stored.find((file) => file.path === skillRootFile)
+    if (!root || updated === value) {
+      throw invalidBundle('SKILL.md name could not be prepared for local sync.')
+    }
+    const rewritten = source.slice(0, offset + start) + updated + source.slice(offset + end)
+    root.content = Buffer.from(rewritten, 'utf8').toString('base64')
+  }
+
+  return { name, description, installedName, files: stored }
 }
 
 export function readSkillFile({ path, content }: { path: string; content: string }): SkillFile {

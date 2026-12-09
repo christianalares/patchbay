@@ -20,6 +20,16 @@ export const skillNameSchema = z
   .string()
   .max(64)
   .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
+export const skillLocalSyncPrefixSchema = skillNameSchema.max(24).nullable()
+export const skillLocalSyncPrefixInputSchema = z.strictObject({
+  personalId: z.uuid(),
+  prefix: skillLocalSyncPrefixSchema,
+})
+
+export function localSkillName(name: string, prefix: string | null) {
+  return prefix ? `${prefix}-${name}` : name
+}
+
 export const skillDescriptionSchema = z
   .string()
   .refine(
@@ -68,14 +78,14 @@ export const skillListOutputSchema = z.strictObject({
   entries: z.array(skillSummarySchema),
   complete: z.boolean(),
   nextCursor: z.string().optional(),
-  localSyncPrefix: z.null(),
+  localSyncPrefix: skillLocalSyncPrefixSchema,
 })
 export const skillGetInputSchema = skillRevisionSchema.extend({
   status: skillStatusSchema.default('enabled'),
 })
 export const skillGetOutputSchema = skillSummarySchema.extend({
   ...skillScopeFields,
-  files: z.array(skillFileSchema),
+  files: z.array(skillFileSchema).min(1).max(skillBundleFileLimit),
 })
 export const skillCreateInputSchema = z.strictObject({
   files: skillBundleFilesSchema,

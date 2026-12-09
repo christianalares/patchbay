@@ -1,0 +1,2 @@
+ALTER TABLE "workspace" ADD COLUMN "skill_local_sync_prefix" text;--> statement-breakpoint
+ALTER TABLE "workspace" ADD CONSTRAINT "workspace_skill_local_sync_prefix" CHECK ("workspace"."skill_local_sync_prefix" IS NULL OR ("workspace"."personal_owner_id" IS NOT NULL AND char_length("workspace"."skill_local_sync_prefix") <= 24 AND "workspace"."skill_local_sync_prefix" COLLATE "C" ~ '^[a-z0-9]+(-[a-z0-9]+)*$'));

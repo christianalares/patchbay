@@ -20,6 +20,7 @@ import {
   hasPostgresOpenapiSchema,
   hasPostgresProviderOAuth,
   hasPostgresRecoverySchema,
+  hasPostgresSkillLocalSyncPrefix,
   hasPostgresSkills,
   postgresMigrationIdentity,
   postgresMigrations,
@@ -89,6 +90,9 @@ function absentNullableColumns(name: PostgresSnapshotTable, applied: number) {
   }
   if (name === 'bot_token' && !hasPostgresBotTokenSuffix(applied)) {
     columns.push('suffix')
+  }
+  if (name === 'workspace' && !hasPostgresSkillLocalSyncPrefix(applied)) {
+    columns.push('skill_local_sync_prefix')
   }
   if (name === 'user_client_authorization') {
     if (!hasPostgresClientDismissal(applied)) {
@@ -311,6 +315,7 @@ function validateWorkspaces(snapshot: PostgresSnapshot) {
       if (
         sharedOrganizations.has(scope.organizationId) ||
         scope.personalOwnerId !== null ||
+        scope.skillLocalSyncPrefix !== null ||
         !scope.shortcutPrefix ||
         organizations.get(scope.organizationId)?.slug !== scope.id
       ) {

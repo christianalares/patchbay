@@ -20,6 +20,7 @@ export {
   readServerConfiguration,
   readSlackClientId,
 } from './server-configuration.js'
+export { prepareLocalSkillBundle } from './skill-bundles.js'
 export {
   readStorageConfiguration,
   storageCapabilityUnavailable,

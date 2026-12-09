@@ -23,6 +23,7 @@ import {
   personalClientRevokeSchema,
   personalClientTargetSchema,
   skillLibraryInputSchema,
+  skillLocalSyncPrefixInputSchema,
   workspaceCreateSchema,
   workspaceIdSchema,
   workspaceInvitationAcceptSchema,
@@ -91,7 +92,11 @@ export const inputValidators = {
     revokePersonalAuthorization: personalClientRevokeSchema,
     deletePersonalAuthorization: personalClientTargetSchema,
   },
-  skills: { library: skillLibraryInputSchema, setStatus: dashboardSkillSetStatusSchema },
+  skills: {
+    library: skillLibraryInputSchema,
+    setStatus: dashboardSkillSetStatusSchema,
+    setLocalSyncPrefix: skillLocalSyncPrefixInputSchema,
+  },
   connections: {
     scopeTokenForm: connectionScopeTokenFormSchema,
     create: connectionSettingsSchema,

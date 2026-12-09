@@ -8,6 +8,7 @@ import {
   skillBundleByteLimit,
   skillBundleFileLimit,
   skillDescriptionSchema,
+  skillLocalSyncPrefixSchema,
   skillNameSchema,
   workspaceCreateSchema,
   workspaceInvitationGrantsSchema,
@@ -188,6 +189,7 @@ export const postgresSnapshotRecords = {
       personalOwnerId: id.nullable(),
       organizationId: id.nullable(),
       shortcutPrefix: workspaceShortcutPrefixEditSchema.shape.prefix.nullable(),
+      skillLocalSyncPrefix: skillLocalSyncPrefixSchema,
     }),
   ),
   personal_skill: records(

@@ -298,6 +298,10 @@ async function rehearseRestore(browser: Browser) {
     const originalSkillResult = await callSkillTool(oldMcp, archivedSkillGet, pinnedSkill)
     const originalBundle = skillGetOutputSchema.parse(originalSkillResult)
     expect(originalBundle).toMatchObject({ ...skill, files: skillFiles })
+    await oldPage.goto(skill.dashboardUrl)
+    await oldPage.getByRole('textbox', { name: 'Local sync prefix' }).fill('pb')
+    await oldPage.getByRole('button', { name: 'Save prefix' }).click()
+    await expect(oldPage.getByText('pb-memories-fixture', { exact: true })).toBeVisible()
     await retainClientAuthorization(source, old.client.id)
     const binding = await findTool(oldMcp, connectionId, 'search')
     let departedOpenapi: Awaited<ReturnType<typeof findTool>> | undefined
@@ -395,6 +399,40 @@ async function rehearseRestore(browser: Browser) {
       (await restore(destination, target.url, restoreBackupSecret, invalidBinding)).stderr,
     ).toContain('CREDENTIAL_UNAVAILABLE')
     await expect(access(destination)).rejects.toMatchObject({ code: 'ENOENT' })
+
+    const previousSnapshot = join(installation.directory, 'before-skill-sync-prefix.pby')
+    await transformArtifact(
+      archive,
+      previousSnapshot,
+      restoreBackupSecret,
+      ({ manifest, components }) => {
+        if (!Array.isArray(manifest.migrations)) {
+          throw new Error('Expected the backup migration history.')
+        }
+        manifest.migrations.pop()
+        const snapshot = JSON.parse(components[2]?.toString('utf8') ?? '')
+        expect(snapshot.workspace).toEqual(
+          expect.arrayContaining([expect.objectContaining({ skill_local_sync_prefix: 'pb' })]),
+        )
+        for (const workspace of snapshot.workspace) {
+          delete workspace.skill_local_sync_prefix
+        }
+        components[2] = Buffer.from(JSON.stringify(snapshot))
+      },
+    )
+    const previousTarget = await createPostgresDatabase()
+    try {
+      const previousDestination = join(installation.directory, 'restored-before-skill-sync-prefix')
+      const legacy = await restore(
+        previousDestination,
+        previousTarget.url,
+        restoreBackupSecret,
+        previousSnapshot,
+      )
+      expect(legacy.code, legacy.stderr).toBe(0)
+    } finally {
+      await previousTarget.dispose()
+    }
 
     const before = upstream.calls.length
     const restored = await restore()
@@ -513,6 +551,8 @@ async function rehearseRestore(browser: Browser) {
       'Skill not found in your Personal Workspace',
     )
     await freshPage.goto(skill.dashboardUrl)
+    await expect(freshPage.getByRole('textbox', { name: 'Local sync prefix' })).toHaveValue('pb')
+    await expect(freshPage.getByText('pb-memories-fixture', { exact: true })).toBeVisible()
     const viewer = freshPage.getByRole('region', { name: 'Read-only file viewer' })
     await expect(viewer.getByRole('heading', { name: 'SKILL.md' })).toBeVisible()
     expect(await viewer.locator('code').textContent()).toBe(skillFiles[0]?.content)
