@@ -3,8 +3,10 @@ import {
   type InstalledSkill,
   installedIdentity,
   type SkillActionEvidence,
+  type SkillSourceAuthority,
   type SkillSourceEvidence,
   type SkillSyncManifest,
+  type SkillWithdrawal,
   skillIdentity,
 } from './skill-sync-evidence.js'
 import type { VerifiedSkillSource } from './skill-sync-input.js'
@@ -18,15 +20,15 @@ export type SourceSelection = {
   rebind: Set<string>
 }
 
+function authorityOf({ sourceKey, installationId, scopeId, workspaceId }: SkillSourceAuthority) {
+  return { sourceKey, installationId, scopeId, workspaceId }
+}
+
 export function selectSkillSources(saved: SkillSourceEvidence[], selection: SourceSelection) {
   const selected = new Map(saved.map((source) => [source.sourceKey, source]))
-  const removed = new Set<string>()
+  const rebound: SkillSourceAuthority[] = []
   for (const key of selection.remove) {
-    const source = selected.get(key)
-    if (source) {
-      removed.add(source.installationId)
-      selected.delete(key)
-    }
+    selected.delete(key)
   }
 
   const accepted: VerifiedSkillSource[] = []
@@ -35,10 +37,7 @@ export function selectSkillSources(saved: SkillSourceEvidence[], selection: Sour
     const evidence = { ...source.binding, entries: source.entries.map((entry) => entry.evidence) }
     const previous = selected.get(evidence.sourceKey)
     const changedAuthority =
-      previous &&
-      (previous.installationId !== evidence.installationId ||
-        previous.scopeId !== evidence.scopeId ||
-        previous.workspaceId !== evidence.workspaceId)
+      previous && !isDeepStrictEqual(authorityOf(previous), authorityOf(evidence))
     if (changedAuthority && !selection.rebind.has(evidence.sourceKey)) {
       unavailable.push({
         sourceKey: evidence.sourceKey,
@@ -49,25 +48,27 @@ export function selectSkillSources(saved: SkillSourceEvidence[], selection: Sour
     }
 
     if (changedAuthority) {
-      removed.add(previous.installationId)
+      rebound.push(authorityOf(previous))
     }
     selected.set(evidence.sourceKey, evidence)
     accepted.push(source)
   }
 
   return {
-    sources: [...selected.values()].sort((left, right) =>
-      left.sourceKey.localeCompare(right.sourceKey, 'en'),
-    ),
+    sources: [...selected.values()].sort((left, right) => {
+      return left.sourceKey.localeCompare(right.sourceKey, 'en')
+    }),
     accepted,
-    removed,
+    remove: selection.remove,
+    rebound,
     unavailable,
   }
 }
 
 function catalogClaims(selected: ReturnType<typeof selectSkillSources>) {
   const retained = new Set<string>()
-  const fresh = new Map<string, VerifiedSkillSource['entries']>()
+  type Candidate = VerifiedSkillSource['entries'][number] & { installationId: string }
+  const fresh = new Map<string, Candidate[]>()
   const paths = new Map<string, Set<string>>()
   for (const { installationId, entries } of selected.sources) {
     for (const entry of entries) {
@@ -85,12 +86,57 @@ function catalogClaims(selected: ReturnType<typeof selectSkillSources>) {
     for (const entry of source.entries) {
       const identity = installedIdentity(source.binding.installationId, entry.evidence.skillId)
       const candidates = fresh.get(identity) ?? []
-      candidates.push(entry)
+      candidates.push({ ...entry, installationId: source.binding.installationId })
       fresh.set(identity, candidates)
     }
   }
 
   return { retained, fresh, paths }
+}
+
+function withdrawalAuthorities(manifest: SkillSyncManifest | null) {
+  const authorities = new Map<string, SkillSourceAuthority[]>()
+  for (const { authorities: former, ...skill } of manifest?.withdrawals ?? []) {
+    authorities.set(skillIdentity(skill), former)
+  }
+  for (const source of manifest?.sources ?? []) {
+    for (const entry of source.entries) {
+      const identity = installedIdentity(source.installationId, entry.skillId)
+      const current = authorities.get(identity) ?? []
+      authorities.set(identity, [...current, authorityOf(source)])
+    }
+  }
+  return authorities
+}
+
+function orderSkillActions(actions: SkillAction[]) {
+  const vacating = new Map<string, SkillAction>()
+  for (const action of actions) {
+    if (action.before && action.before.path !== action.after?.path) {
+      vacating.set(action.before.path, action)
+    }
+  }
+
+  const ready: SkillAction[] = []
+  const waiting = new Map<SkillAction, SkillAction>()
+  for (const action of actions) {
+    const occupant = action.after && vacating.get(action.after.path)
+    if (occupant) {
+      waiting.set(occupant, action)
+    } else {
+      ready.push(action)
+    }
+  }
+  for (const action of ready) {
+    const successor = waiting.get(action)
+    if (successor) {
+      waiting.delete(action)
+      ready.push(successor)
+    }
+  }
+
+  // A cycle still has occupied destinations. The publisher leaves those copies in place.
+  return [...ready, ...waiting.values()]
 }
 
 export function planSkillSync(
@@ -99,26 +145,41 @@ export function planSkillSync(
 ) {
   const claims = catalogClaims(selected)
   const installed = new Map((before?.installed ?? []).map((skill) => [skillIdentity(skill), skill]))
-  const authoritativeInstallations = new Set([
-    ...selected.removed,
-    ...selected.accepted.map(({ binding }) => binding.installationId),
-  ])
+  const currentAuthorities = [
+    ...selected.rebound,
+    ...selected.accepted.map(({ binding }) => authorityOf(binding)),
+  ]
+  const former = withdrawalAuthorities(before)
   const actions: SkillAction[] = []
   const unchanged: InstalledSkill[] = []
   const conflicts: SkillConflict[] = []
+  const withdrawals: SkillWithdrawal[] = []
   for (const [identity, skill] of installed) {
-    if (!claims.retained.has(identity) && authoritativeInstallations.has(skill.installationId)) {
+    const authorities = former.get(identity)
+    if (claims.retained.has(identity) || !authorities) {
+      continue
+    }
+
+    const { skillId, installationId } = skill
+    withdrawals.push({ skillId, installationId, authorities })
+    const confirmed = authorities.some((authority) => {
+      return (
+        selected.remove.has(authority.sourceKey) ||
+        currentAuthorities.some((current) => isDeepStrictEqual(current, authority))
+      )
+    })
+    if (confirmed) {
       actions.push({ before: skill, after: null })
     }
   }
 
   for (const [identity, candidates] of claims.fresh) {
     const [candidate] = candidates
-    const installationId = identity.split(':')[0]
-    if (!candidate || !installationId) {
+    if (!candidate) {
       continue
     }
 
+    const { installationId } = candidate
     const { skillId, path, revision, files } = candidate.evidence
     const previous = installed.get(identity)
     let reason: string | undefined
@@ -144,7 +205,5 @@ export function planSkillSync(
     }
   }
 
-  // Retire old names before evaluating new installs that can use those paths.
-  actions.sort((left, right) => Number(right.before !== null) - Number(left.before !== null))
-  return { actions, unchanged, conflicts }
+  return { actions: orderSkillActions(actions), unchanged, conflicts, withdrawals }
 }

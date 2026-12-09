@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
-import { linkSync, lstatSync, renameSync, unlinkSync } from 'node:fs'
+import { linkSync, lstatSync, renameSync, type Stats, unlinkSync } from 'node:fs'
 import { isDeepStrictEqual } from 'node:util'
-import { OperationError } from '@patchbay/utils'
+import { OperationError, tryCatch } from '@patchbay/utils'
 import {
   changesSkillFiles,
   hashSyncBytes,
@@ -9,6 +9,8 @@ import {
   type SkillDirectoryIdentity,
   type SkillSyncJournal,
   type SkillSyncManifest,
+  type SkillWithdrawal,
+  skillManifest,
   skillSyncJournalName,
   skillSyncJournalSchema,
   skillSyncManifestName,
@@ -58,21 +60,47 @@ function assertTreeIdentity(path: string, expected: SkillDirectoryIdentity | nul
   }
 }
 
+function ownershipRecordsChanged() {
+  return new OperationError(
+    'SKILL_SYNC_MANIFEST_CHANGED',
+    'The Skills ownership records changed during sync.',
+  )
+}
+
+function assertRecordIdentity(path: string, before: Stats | undefined) {
+  const after = lstatSync(path, { throwIfNoEntry: false })
+  if (before === undefined && after === undefined) {
+    return
+  }
+  if (
+    !before?.isFile() ||
+    !after?.isFile() ||
+    before.dev !== after.dev ||
+    before.ino !== after.ino ||
+    before.size !== after.size ||
+    before.ctimeMs !== after.ctimeMs ||
+    before.mtimeMs !== after.mtimeMs
+  ) {
+    throw ownershipRecordsChanged()
+  }
+}
+
 async function assertRecord(path: string, expected: string | undefined) {
+  const observed = lstatSync(path, { throwIfNoEntry: false })
   const current = await readSkillSyncFile(path)
   if (current !== expected) {
-    throw new OperationError(
-      'SKILL_SYNC_MANIFEST_CHANGED',
-      'The Skills ownership records changed during sync.',
-    )
+    throw ownershipRecordsChanged()
   }
+  assertRecordIdentity(path, observed)
+  return observed
 }
 
 async function clearRecord(path: string, expected: string, assertRoot: AssertRoot) {
   assertRoot()
   if (await inspectPath(path)) {
-    await assertRecord(path, expected)
+    const observed = await assertRecord(path, expected)
     assertRoot()
+    assertRecordIdentity(path, observed)
     unlinkSync(path)
   }
 }
@@ -97,10 +125,12 @@ async function publishRecord({
     await writeStagedFile(staged, text, 0o600)
   }
   try {
-    await assertRecord(staged, text)
+    const stagedRecord = await assertRecord(staged, text)
+    const priorRecord = await assertRecord(path, previous)
     await assertReady?.()
-    await assertRecord(path, previous)
     assertRoot()
+    assertRecordIdentity(staged, stagedRecord)
+    assertRecordIdentity(path, priorRecord)
     if (previous === undefined) {
       linkSync(staged, path)
     } else {
@@ -154,14 +184,15 @@ async function observeAction(pending: SkillSyncJournal) {
   const { stage, backup } = pendingPaths(pending.stageId)
   const { before, after } = action
   if (!changesSkillFiles(action)) {
-    return (await liveAfterMatches(action)) ? 'applied' : 'conflict'
+    const matches = await liveAfterMatches(action)
+    return matches ? 'ready' : 'conflict'
   }
 
   if (after && !(await matchingPath(stage, after, stageTree))) {
     return 'conflict'
   }
   const backupExists = await inspectPath(backup)
-  const retired = !!(before && backupExists && (await matchingPath(backup, before, beforeTree)))
+  const retired = before && backupExists ? await matchingPath(backup, before, beforeTree) : false
   if (backupExists && !retired) {
     return 'conflict'
   }
@@ -213,9 +244,7 @@ async function cleanPending(pending: SkillSyncJournal, journal: string, assertRo
   }
   await clearRecord(paths.manifest, manifestText(pending.after), assertRoot)
   await clearRecord(paths.journal, journal, assertRoot)
-  await assertRecord(skillSyncJournalName, journal)
-  assertRoot()
-  unlinkSync(skillSyncJournalName)
+  await clearRecord(skillSyncJournalName, journal, assertRoot)
   await syncDirectory('.')
 }
 
@@ -253,7 +282,7 @@ async function completePending(
     }
     await assertRecord(skillSyncManifestName, current.text)
     await assertRecord(skillSyncJournalName, journal)
-    if (observed === 'ready' && action.before) {
+    if (observed === 'ready' && action.before && changesSkillFiles(action)) {
       assertTreeIdentity(action.before.path, pending.beforeTree)
       if (
         action.after &&
@@ -264,7 +293,7 @@ async function completePending(
       }
       retireSkill(action.before, backup, assertRoot)
     }
-    if (action.after) {
+    if (action.after && changesSkillFiles(action)) {
       assertTreeIdentity(stage, pending.stageTree)
       await publishNewSkill(stage, action.after, assertRoot)
     }
@@ -279,7 +308,7 @@ async function completePending(
     async assertReady() {
       await assertRecord(skillSyncJournalName, journal)
       const observed = await observeAction(pending)
-      if (observed !== 'applied') {
+      if (observed !== 'applied' && (changesSkillFiles(action) || observed !== 'ready')) {
         throw pendingConflict(action)
       }
     },
@@ -299,11 +328,11 @@ export async function recoverSkillSync(
     return current
   }
 
-  let pending: SkillSyncJournal
-  try {
+  const [error, pending] = await tryCatch(() => {
     const raw: unknown = JSON.parse(journal)
-    pending = skillSyncJournalSchema.parse(raw)
-  } catch {
+    return skillSyncJournalSchema.parse(raw)
+  })
+  if (error) {
     throw new OperationError(
       'SKILL_SYNC_PENDING',
       'The pending Skills evidence is invalid or from an older CLI. Local files were preserved.',
@@ -315,13 +344,21 @@ export async function recoverSkillSync(
   return completePending(current, pending, journal, authorized(pending), assertRoot)
 }
 
-export async function publishSkillAction(
-  directory: string,
-  current: ManifestState,
-  sources: SkillSyncManifest['sources'],
-  { before, after, contents }: SkillAction,
-  assertRoot: AssertRoot,
-) {
+export async function publishSkillAction({
+  directory,
+  current,
+  sources,
+  withdrawals,
+  action: { before, after, contents },
+  assertRoot,
+}: {
+  directory: string
+  current: ManifestState
+  sources: SkillSyncManifest['sources']
+  withdrawals: SkillWithdrawal[]
+  action: SkillAction
+  assertRoot: AssertRoot
+}) {
   const stageId = randomUUID()
   const action = { before, after }
   const changesFiles = changesSkillFiles(action)
@@ -334,12 +371,12 @@ export async function publishSkillAction(
     stageSkill(stage, after, contents, assertRoot)
   }
 
-  const next = {
-    version: 1 as const,
+  const next = skillManifest(
     directory,
     sources,
-    installed: withSkillAction(current.manifest?.installed ?? [], action),
-  }
+    withSkillAction(current.manifest?.installed ?? [], action),
+    withdrawals,
+  )
   const pending = skillSyncJournalSchema.parse({
     version: 2,
     stageId,

@@ -4,7 +4,6 @@ import {
   mkdirSync,
   readdirSync,
   realpathSync,
-  renameSync,
   rmdirSync,
   type Stats,
   unlinkSync,
@@ -48,14 +47,15 @@ function removeLockOwner(path: string, directory: Stats, owner: string) {
     return
   }
 
-  withPinnedDirectory(target, directory, () => {
-    if (lstatSync(owner, { throwIfNoEntry: false })?.isFile()) {
-      unlinkSync(owner)
+  const removed = withPinnedDirectory(target, directory, () => {
+    if (!lstatSync(owner, { throwIfNoEntry: false })?.isFile()) {
+      return false
     }
+    unlinkSync(owner)
+    return true
   })
   const remaining = lstatSync(target, { throwIfNoEntry: false })
-  if (sameDirectory(directory, remaining)) {
-    // rmdir only removes an empty lock. A new contender publishes a populated one.
+  if (removed && sameDirectory(directory, remaining)) {
     rmdirSync(path)
   }
 }
@@ -89,30 +89,32 @@ function releaseDeadLock() {
 }
 
 async function lockSkillDirectory<T>(assertRoot: () => void, run: () => Promise<T>) {
-  const id = randomUUID()
-  const prepared = `.patchbay-skills-lock-${id}`
-  const owner = `owner-${process.pid}-${id}`
-  mkdirSync(prepared, { mode: 0o700 })
-  const info = lstatSync(prepared)
+  const owner = `owner-${process.pid}-${randomUUID()}`
+  const claim = () => {
+    assertRoot()
+    mkdirSync(lockPath, { mode: 0o700 })
+  }
+  const [error] = await tryCatch(claim)
+  if (error) {
+    if (!hasCode(error, 'EEXIST')) {
+      throw error
+    }
+    releaseDeadLock()
+    const [claimed] = await tryCatch(claim)
+    if (claimed) {
+      throw hasCode(claimed, 'EEXIST') ? syncLocked() : claimed
+    }
+  }
+
+  assertRoot()
+  const info = lstatSync(lockPath)
   try {
-    withPinnedDirectory(join(process.cwd(), prepared), info, () => {
+    withPinnedDirectory(join(process.cwd(), lockPath), info, () => {
       writeFileSync(owner, '', { flag: 'wx', mode: 0o600 })
     })
-    assertRoot()
-    const [error] = await tryCatch(() => renameSync(prepared, lockPath))
-    if (error) {
-      if (!['EEXIST', 'ENOTEMPTY'].some((code) => hasCode(error, code))) {
-        throw error
-      }
-      releaseDeadLock()
-      assertRoot()
-      renameSync(prepared, lockPath)
-    }
-
     return await run()
   } finally {
     assertRoot()
-    removeLockOwner(prepared, info, owner)
     removeLockOwner(lockPath, info, owner)
   }
 }

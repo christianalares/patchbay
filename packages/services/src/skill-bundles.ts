@@ -65,6 +65,10 @@ export function validateSkillBundlePaths(paths: string[]) {
   }
 }
 
+export function isPortableSkillDirectoryName(name: string) {
+  return skillNameSchema.safeParse(name).success && !windowsDeviceName.test(name)
+}
+
 function decodeFile({ encoding, content }: SkillFile) {
   const bytes = Buffer.from(content, encoding === 'utf-8' ? 'utf8' : 'base64')
   if (encoding === 'utf-8' ? /\p{Cs}/u.test(content) : bytes.toString('base64') !== content) {
@@ -176,10 +180,7 @@ export async function prepareLocalSkillBundle(files: SkillFile[], prefix: string
     files: stored,
   } = await parseSkillBundle(files)
   const proposed = localSkillName(name, prefix)
-  const installedName =
-    skillNameSchema.safeParse(proposed).success && !windowsDeviceName.test(proposed)
-      ? proposed
-      : null
+  const installedName = isPortableSkillDirectoryName(proposed) ? proposed : null
 
   if (installedName && installedName !== name) {
     if (!isScalar(nameNode) || !nameNode.range) {

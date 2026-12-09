@@ -183,10 +183,12 @@ test('a complete OAuth Skills catalog reconciles revisions of the same installed
     skillId: skill.skillId,
     installationId: changedCatalog.bundles[0]?.installationId,
   }
-  const renamedFiles = changedFiles.map((file) => ({
-    ...file,
-    content: file.content.replace('name: memories-fixture', 'name: refreshed-fixture'),
-  }))
+  const renamedFiles = changedFiles.map((file) => {
+    return {
+      ...file,
+      content: file.content.replace('name: memories-fixture', 'name: refreshed-fixture'),
+    }
+  })
   const renamedPath = join(directory, 'pb-refreshed-fixture')
   const renamedFile = join(renamedPath, 'SKILL.md')
   const handwritten = 'Handwritten local skill\n'
@@ -277,10 +279,43 @@ test('a complete OAuth Skills catalog reconciles revisions of the same installed
     expect(after).toEqual(saved)
   })
 
+  const alternateName = 'Alternate Skills Client'
+  const alternateClient = await personalClient(installation.url, alternateName)
+  cleanup.defer(alternateClient.close)
+  const alternateTokens = await delegate(page, alternateClient, resource)
+  const alternate = await connectMcp(resource, alternateTokens.access_token)
+  cleanup.defer(() => alternate.close())
+  await openSkillsAccess(page, installation.url, alternateName)
+  await changeSkillsAccess(page, 'Read')
+
   await test.step('complete authorized empty catalogs withdraw disabled and deleted copies', async () => {
     await callSkillTool(mcp, setStatus, { skillId: skill.skillId, revision: 3, enabled: false })
     const disabled = await catalog()
     expect(disabled.bundles).toEqual([])
+
+    const supportingPath = join(renamedPath, 'notes/data.bin')
+    await writeFile(supportingPath, 'local edit before withdrawal')
+    const edited = await sync([disabled])
+    expect(edited.code, edited.stderr).toBe(1)
+    const owned = await readFile(manifestPath, 'utf8')
+    expect(JSON.parse(owned)).toMatchObject({
+      installed: [{ ...identity, revision: 3 }],
+      sources: [{ sourceKey: disabled.sourceKey, entries: [] }],
+    })
+    const preservedSupporting = await readFile(supportingPath, 'utf8')
+    expect(preservedSupporting).toBe('local edit before withdrawal')
+    await writeFile(supportingPath, supporting)
+
+    const differentScope = await catalog(alternate, 'codex:alternate')
+    expect(differentScope.bundles).toEqual([])
+    const unavailable = { sourceKey: disabled.sourceKey, unavailable: true }
+    const retained = await sync([unavailable, differentScope])
+    expect(retained.code, retained.stderr).toBe(1)
+    expect(JSON.parse(retained.stdout).removed).toEqual([])
+    const retainedBytes = await readFile(supportingPath)
+    expect(retainedBytes).toEqual(supporting)
+    const removedAlt = await sync([], ['--remove-source', differentScope.sourceKey])
+    expect(removedAlt.code, removedAlt.stderr || removedAlt.stdout).toBe(0)
     const withdrawn = await sync([disabled])
     expect(withdrawn.code, withdrawn.stderr || withdrawn.stdout).toBe(0)
     expect(JSON.parse(withdrawn.stdout).removed).toMatchObject([{ ...identity, revision: 3 }])
@@ -316,14 +351,6 @@ test('a complete OAuth Skills catalog reconciles revisions of the same installed
     expect(primarySync.code, primarySync.stderr || primarySync.stdout).toBe(0)
     const primaryPath = join(directory, 'pb-memories-fixture', 'SKILL.md')
 
-    const alternateName = 'Alternate Skills Client'
-    const alternateClient = await personalClient(installation.url, alternateName)
-    cleanup.defer(alternateClient.close)
-    const alternateTokens = await delegate(page, alternateClient, resource)
-    const alternate = await connectMcp(resource, alternateTokens.access_token)
-    cleanup.defer(() => alternate.close())
-    await openSkillsAccess(page, installation.url, alternateName)
-    await changeSkillsAccess(page, 'Read')
     const changedAuthority = await catalog(alternate)
     expect(changedAuthority.bundles[0]?.scopeId).not.toBe(primary.bundles[0]?.scopeId)
     const rejected = await sync([changedAuthority])
@@ -351,6 +378,46 @@ test('a complete OAuth Skills catalog reconciles revisions of the same installed
     expect(noSources.code, noSources.stderr).toBe(0)
     await expect(stat(primaryPath)).rejects.toMatchObject({ code: 'ENOENT' })
   })
+
+  await test.step('a managed rename can use a destination another rename vacates', async () => {
+    function namedFiles(name: string) {
+      return skillFiles.map((file) => {
+        return { ...file, content: file.content.replace('name: memories-fixture', `name: ${name}`) }
+      })
+    }
+    await callSkillTool(mcp, create, { files: namedFiles('chain-one') })
+    await callSkillTool(mcp, create, { files: namedFiles('chain-two') })
+    const chained = await catalog()
+    const initialized = await sync([chained])
+    expect(initialized.code, initialized.stderr || initialized.stdout).toBe(0)
+    const [receiver, vacating] = chained.bundles
+    expect(receiver).toBeDefined()
+    expect(vacating).toBeDefined()
+    if (!receiver || !vacating) {
+      throw new Error('Expected two catalog entries for chained renames.')
+    }
+
+    await callSkillTool(mcp, update, {
+      skillId: vacating.skillId,
+      revision: vacating.revision,
+      files: namedFiles('chain-end'),
+    })
+    await callSkillTool(mcp, update, {
+      skillId: receiver.skillId,
+      revision: receiver.revision,
+      files: namedFiles(vacating.name),
+    })
+    const moved = await catalog()
+    const reconciled = await sync([moved])
+    expect(reconciled.code, reconciled.stderr || reconciled.stdout).toBe(0)
+    expect(JSON.parse(reconciled.stdout).installed).toMatchObject([
+      { skillId: vacating.skillId, path: 'pb-chain-end' },
+      { skillId: receiver.skillId, path: `pb-${vacating.name}` },
+    ])
+    await expect(stat(join(directory, `pb-${receiver.name}`))).rejects.toMatchObject({
+      code: 'ENOENT',
+    })
+  })
 })
 
 test('a later CLI sync recovers a killed rename and preserves conflicting local observations', async ({
@@ -371,15 +438,18 @@ test('a later CLI sync recovers a killed rename and preserves conflicting local 
   const resumable = join(installation.directory, 'resumable')
   const conflicting = join(installation.directory, 'conflicting')
   const committed = join(installation.directory, 'committed')
-  for (const root of [applied, resumable, conflicting, committed]) {
+  const replacedParent = join(installation.directory, 'replaced-parent')
+  for (const root of [applied, resumable, conflicting, committed, replacedParent]) {
     const initialized = await sync(root, [before])
     expect(initialized.code, initialized.stderr || initialized.stdout).toBe(0)
   }
 
-  const files = skillFiles.map((file) => ({
-    ...file,
-    content: file.content.replace('name: memories-fixture', 'name: recovered-fixture'),
-  }))
+  const files = skillFiles.map((file) => {
+    return {
+      ...file,
+      content: file.content.replace('name: memories-fixture', 'name: recovered-fixture'),
+    }
+  })
   await callSkillTool(mcp, update, { skillId: skill.skillId, revision: skill.revision, files })
   const after = await catalog()
   const unavailable = { sourceKey: before.sourceKey, unavailable: true }
@@ -387,6 +457,7 @@ test('a later CLI sync recovers a killed rename and preserves conflicting local 
   async function crash(
     root: string,
     when: 'files-published' | 'old-path-retired' | 'manifest-published',
+    source = after,
   ) {
     const file = join(installation.directory, `${when}.mjs`)
     await writeFile(
@@ -410,7 +481,7 @@ fs.renameSync = (from, to) => {
 syncBuiltinESMExports()
 `,
     )
-    const killed = await sync(root, [after], [], `--import ${pathToFileURL(file).href}`)
+    const killed = await sync(root, [source], [], `--import ${pathToFileURL(file).href}`)
     expect(killed.signal, killed.stderr || killed.stdout).toBe('SIGKILL')
     const lock = await lstat(join(root, '.patchbay-skills.lock'))
     expect(lock.isDirectory()).toBe(true)
@@ -494,5 +565,82 @@ syncBuiltinESMExports()
     expect(rejected.stderr).toContain('pending Skills evidence is invalid')
     const finalNote = await readFile(note, 'utf8')
     expect(finalNote).toBe(preservedNote)
+
+    const manifestPath = join(conflicting, manifestName)
+    const ownership = await readFile(manifestPath, 'utf8')
+    const unsafeManifest = ownership.replaceAll('agents/openai.yaml', '../outside-skills/SKILL.md')
+    expect(unsafeManifest).not.toBe(ownership)
+    await writeFile(manifestPath, unsafeManifest)
+    const invalidOwnership = await sync(conflicting, [after])
+    expect(invalidOwnership.code, invalidOwnership.stderr).toBe(1)
+    expect(invalidOwnership.stderr).toContain('The Skills manifest is invalid')
+  })
+
+  await test.step('a supporting path replacement during publication leaves the symlink target alone', async () => {
+    const outside = join(installation.directory, 'outside-publication')
+    const parent = join(replacedParent, newName, 'agents')
+    const preload = join(installation.directory, 'replace-publishing-directory.mjs')
+    await mkdir(outside)
+    await writeFile(
+      preload,
+      `
+import fs from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
+const publish = fs.linkSync
+const parent = ${JSON.stringify(parent)}
+fs.linkSync = (from, to) => {
+  if (to === 'openai.yaml' && process.cwd() === parent) {
+    fs.renameSync(parent, parent + '-moved')
+    fs.symlinkSync(${JSON.stringify(outside)}, parent, 'dir')
+  }
+  return publish(from, to)
+}
+syncBuiltinESMExports()
+`,
+    )
+    const oldManifest = await readFile(join(replacedParent, manifestName), 'utf8')
+    const contested = await sync(
+      replacedParent,
+      [after],
+      [],
+      `--import ${pathToFileURL(preload).href}`,
+    )
+    expect(contested.code, contested.stderr).toBe(1)
+    const symlink = await lstat(parent)
+    const outsideFiles = await readdir(outside)
+    const retained = await readFile(join(replacedParent, manifestName), 'utf8')
+    expect(symlink.isSymbolicLink()).toBe(true)
+    expect(outsideFiles).toEqual([])
+    expect(retained).toBe(oldManifest)
+  })
+
+  await test.step('identical file bytes still need fresh authority to commit a revision', async () => {
+    const path = join(applied, manifestName)
+    const unchanged = await readFile(path, 'utf8')
+    const setStatus = await describeSkillTool(mcp, 'skills.set_status', 'mutating')
+    await callSkillTool(mcp, setStatus, { skillId: skill.skillId, revision: 2, enabled: false })
+    await callSkillTool(mcp, setStatus, { skillId: skill.skillId, revision: 3, enabled: true })
+    const later = await catalog()
+    await crash(applied, 'files-published', later)
+    const refused = await sync(applied, [unavailable])
+    expect(refused.code, refused.stderr).toBe(1)
+    expect(refused.stderr).toContain('SKILL_SYNC_PENDING')
+    const uncommitted = await readFile(path, 'utf8')
+    expect(uncommitted).toBe(unchanged)
+    const recovered = await sync(applied, [later])
+    expect(recovered.code, recovered.stderr || recovered.stdout).toBe(0)
+    const committed = await readFile(path, 'utf8')
+    expect(JSON.parse(committed).installed).toMatchObject([{ skillId: skill.skillId, revision: 4 }])
+  })
+
+  await test.step('an unrecognized empty destination lock stays in place', async () => {
+    const lockPath = join(applied, '.patchbay-skills.lock')
+    await mkdir(lockPath)
+    const existing = await stat(lockPath)
+    const blocked = await sync(applied, [after])
+    expect(blocked.code, blocked.stderr).toBe(1)
+    expect(blocked.stderr).toContain('SKILL_SYNC_LOCKED')
+    const preserved = await stat(lockPath)
+    expect(preserved.ino).toBe(existing.ino)
   })
 })

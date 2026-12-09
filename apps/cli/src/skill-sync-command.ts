@@ -6,6 +6,7 @@ import { OperationError, tryCatch } from '@patchbay/utils'
 import { z } from 'zod'
 import {
   type InstalledSkill,
+  skillManifest,
   skillSyncManifestName,
   skillSyncManifestSchema,
   skillSyncSourceKey,
@@ -18,7 +19,7 @@ import {
 } from './skill-sync-files.js'
 import { verifySkillSyncInput } from './skill-sync-input.js'
 import { withSkillSyncLock } from './skill-sync-lock.js'
-import { planSkillSync, selectSkillSources } from './skill-sync-plan.js'
+import { planSkillSync, type SkillConflict, selectSkillSources } from './skill-sync-plan.js'
 import { publishManifest, publishSkillAction, recoverSkillSync } from './skill-sync-publication.js'
 import { installedFilesMatch } from './skill-sync-tree.js'
 
@@ -118,6 +119,10 @@ async function skillSyncConfiguration() {
   }
 }
 
+function localChange({ skillId, path }: InstalledSkill): SkillConflict {
+  return { skillId, path, reason: 'The managed skill has local changes or is missing.' }
+}
+
 export async function skillSyncCommand([command, ...args]: string[]) {
   if (command === '--help' || (command === 'sync' && args[0] === '--help')) {
     process.stdout.write(`${skillSyncUsage}\n`)
@@ -201,9 +206,9 @@ export async function skillSyncCommand([command, ...args]: string[]) {
         const plan = planSkillSync(pending.before, selected)
         return (
           isDeepStrictEqual(selected.sources, pending.after.sources) &&
-          plan.actions.some(({ before, after }) =>
-            isDeepStrictEqual({ before, after }, pending.action),
-          )
+          plan.actions.some(({ before, after }) => {
+            return isDeepStrictEqual({ before, after }, pending.action)
+          })
         )
       },
       assertRoot,
@@ -219,22 +224,14 @@ export async function skillSyncCommand([command, ...args]: string[]) {
       if (await installedFilesMatch(skill)) {
         unchanged.push(skill)
       } else {
-        conflicts.push({
-          skillId: skill.skillId,
-          path: skill.path,
-          reason: 'The managed skill has local changes or is missing.',
-        })
+        conflicts.push(localChange(skill))
       }
     }
 
     for (const action of plan.actions) {
       const { before, after } = action
       if (before && !(await installedFilesMatch(before))) {
-        conflicts.push({
-          skillId: before.skillId,
-          path: before.path,
-          reason: 'The managed skill has local changes or is missing.',
-        })
+        conflicts.push(localChange(before))
         continue
       }
       if (after && after.path !== before?.path) {
@@ -249,7 +246,14 @@ export async function skillSyncCommand([command, ...args]: string[]) {
         }
       }
 
-      current = await publishSkillAction(directory, current, selected.sources, action, assertRoot)
+      current = await publishSkillAction({
+        directory,
+        current,
+        sources: selected.sources,
+        withdrawals: plan.withdrawals,
+        action,
+        assertRoot,
+      })
       if (after) {
         installed.push(after)
       } else if (before) {
@@ -260,12 +264,12 @@ export async function skillSyncCommand([command, ...args]: string[]) {
     if (selected.accepted.length || (remove.size && current.manifest)) {
       await publishManifest(
         current,
-        {
-          version: 1,
+        skillManifest(
           directory,
-          sources: selected.sources,
-          installed: current.manifest?.installed ?? [],
-        },
+          selected.sources,
+          current.manifest?.installed ?? [],
+          plan.withdrawals,
+        ),
         assertRoot,
       )
     }

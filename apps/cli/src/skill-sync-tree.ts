@@ -54,6 +54,12 @@ function sameFile(expected: Stats | undefined, current: Stats | undefined) {
   )
 }
 
+function treeChanged(error: Error) {
+  return ['ENOENT', 'ENOTDIR', 'ELOOP', 'SKILL_SYNC_PATH_CHANGED'].some((code) =>
+    hasCode(error, code),
+  )
+}
+
 function checkedFile(path: string, hash: string) {
   const info = entryAt(path)
   if (!info?.isFile() || info.size > skillBundleByteLimit + 65) {
@@ -124,10 +130,7 @@ function inspectTree(path: string, evidence: InstalledSkill, allowMissing = fals
 
 export async function installedFilesMatch(evidence: InstalledSkill, path = evidence.path) {
   const [error] = await tryCatch(() => inspectTree(path, evidence))
-  if (
-    error &&
-    !['ENOENT', 'ENOTDIR', 'ELOOP', 'SKILL_SYNC_PATH_CHANGED'].some((code) => hasCode(error, code))
-  ) {
+  if (error && !treeChanged(error)) {
     throw error
   }
   return !error
@@ -241,10 +244,7 @@ export async function publishedSkillMatches(stage: string, skill: InstalledSkill
     const live = inspectTree(skill.path, skill)
     return [...live.files].every(([path, info]) => sameFile(info, staged.files.get(path)))
   })
-  if (
-    error &&
-    !['ENOENT', 'ENOTDIR', 'ELOOP', 'SKILL_SYNC_PATH_CHANGED'].some((code) => hasCode(error, code))
-  ) {
+  if (error && !treeChanged(error)) {
     throw error
   }
   return !!matches
