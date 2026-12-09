@@ -4,8 +4,10 @@ import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { OperationError, tryCatch } from '@patchbay/utils'
 import { z } from 'zod'
+import { publishSkillCycle } from './skill-sync-cycle.js'
 import {
   type InstalledSkill,
+  skillIdentity,
   skillManifest,
   skillSyncManifestName,
   skillSyncManifestSchema,
@@ -20,10 +22,10 @@ import {
 import { verifySkillSyncInput } from './skill-sync-input.js'
 import { withSkillSyncLock } from './skill-sync-lock.js'
 import {
+  pendingSkillAuthority,
   planSkillSync,
   type SkillConflict,
   selectSkillSources,
-  supportsPendingAction,
 } from './skill-sync-plan.js'
 import { publishManifest, publishSkillAction, recoverSkillSync } from './skill-sync-publication.js'
 import { installedFilesMatch } from './skill-sync-tree.js'
@@ -206,7 +208,7 @@ export async function skillSyncCommand([command, ...args]: string[]) {
     let current = await recoverSkillSync(
       directory,
       { manifest: before, text: beforeText },
-      (pending) => supportsPendingAction(pending, selection),
+      (pending) => pendingSkillAuthority(pending, selection),
       assertRoot,
     )
 
@@ -224,36 +226,53 @@ export async function skillSyncCommand([command, ...args]: string[]) {
       }
     }
 
-    for (const action of plan.actions) {
-      const { before, after } = action
-      if (before && !(await installedFilesMatch(before))) {
-        conflicts.push(localChange(before))
-        continue
-      }
-      if (after && after.path !== before?.path) {
-        const owner = current.manifest?.installed.find((skill) => skill.path === after.path)
-        if (owner || (await inspectPath(after.path))) {
-          conflicts.push({
-            skillId: after.skillId,
-            path: after.path,
-            reason: 'The local path is occupied.',
-          })
+    for (const group of plan.actions) {
+      const conflictCount = conflicts.length
+      const vacating = new Map(
+        group.flatMap(({ before }) => {
+          return before ? [[before.path, skillIdentity(before)] as const] : []
+        }),
+      )
+      for (const { before, after } of group) {
+        if (before && !(await installedFilesMatch(before))) {
+          conflicts.push(localChange(before))
           continue
+        }
+        if (after && after.path !== before?.path) {
+          const owner = current.manifest?.installed.find((skill) => skill.path === after.path)
+          const ownedByGroup = owner && skillIdentity(owner) === vacating.get(after.path)
+          if (!ownedByGroup && (owner || (await inspectPath(after.path)))) {
+            conflicts.push({
+              skillId: after.skillId,
+              path: after.path,
+              reason: 'The local path is occupied.',
+            })
+          }
         }
       }
 
-      current = await publishSkillAction({
+      const [action] = group
+      if (!action || conflicts.length !== conflictCount) {
+        continue
+      }
+
+      const publication = {
         directory,
         current,
         sources: selected.sources,
         withdrawals: plan.withdrawals,
-        action,
         assertRoot,
-      })
-      if (after) {
-        installed.push(after)
-      } else if (before) {
-        removed.push(before)
+      }
+      current =
+        group.length === 1
+          ? await publishSkillAction({ ...publication, action })
+          : await publishSkillCycle({ ...publication, actions: group })
+      for (const { before, after } of group) {
+        if (after) {
+          installed.push(after)
+        } else if (before) {
+          removed.push(before)
+        }
       }
     }
 

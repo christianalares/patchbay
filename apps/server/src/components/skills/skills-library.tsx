@@ -3,6 +3,8 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { cn } from 'cn'
 import { useState } from 'react'
+import { workspaceAccessDenied } from '../../lib/connection-workspace'
+import { RequestResultError } from '../../lib/request-result'
 import { type MutationInput, mutationOptions } from '../../mutations'
 import { type QueryOutput, queryOptions } from '../../queries'
 import { PageHeading } from '../dashboard/page-heading'
@@ -33,6 +35,58 @@ export function SkillsLibrary({
   status?: SkillStatus
 }) {
   const library = useQuery(queryOptions.skills.library(personalId, skillId, status))
+  const unavailable =
+    workspaceAccessDenied(library.error) ||
+    (library.error instanceof RequestResultError && library.error.code === 'SKILL_UNAVAILABLE')
+  if (library.isPending) {
+    return (
+      <PageMain className="p-4 sm:p-6">
+        <LoadingRows label="Loading Skills…" />
+      </PageMain>
+    )
+  }
+  if (!library.data || unavailable) {
+    return (
+      <PageMain className="p-4 sm:p-6">
+        <QueryError
+          title="Skills could not be loaded"
+          message={library.error?.message ?? 'Try opening Skills again.'}
+        />
+        {skillId && (
+          <Link to="/skills" className="text-sm underline">
+            Back to Skills
+          </Link>
+        )}
+      </PageMain>
+    )
+  }
+
+  return (
+    <SkillsLibraryContent
+      personalId={personalId}
+      skillId={skillId}
+      data={library.data}
+      refreshFailed={!!library.error}
+      onRetry={() => {
+        void library.refetch()
+      }}
+    />
+  )
+}
+
+function SkillsLibraryContent({
+  personalId,
+  skillId,
+  data,
+  refreshFailed,
+  onRetry,
+}: {
+  personalId: string
+  skillId: string | undefined
+  data: QueryOutput['skills']['library']
+  refreshFailed: boolean
+  onRetry: () => void
+}) {
   const navigate = useNavigate()
   const setStatusMutation = useMutation(mutationOptions.skills.setStatus())
   const deleteSkillMutation = useMutation(mutationOptions.skills.deleteSkill())
@@ -65,27 +119,7 @@ export function SkillsLibrary({
     })
   }
 
-  if (library.isPending) {
-    return (
-      <PageMain className="p-4 sm:p-6">
-        <LoadingRows label="Loading Skills…" />
-      </PageMain>
-    )
-  }
-  if (library.error) {
-    return (
-      <PageMain className="p-4 sm:p-6">
-        <QueryError title="Skills could not be loaded" message={library.error.message} />
-        {skillId && (
-          <Link to="/skills" className="text-sm underline">
-            Back to Skills
-          </Link>
-        )}
-      </PageMain>
-    )
-  }
-
-  const { skills, files, localSyncPrefix } = library.data
+  const { skills, files, localSyncPrefix, status } = data
   const selectedSkill = skills.find((skill) => skill.skillId === skillId)
   const file = files?.find(({ path }) => path === filePath)
   return (
@@ -97,7 +131,7 @@ export function SkillsLibrary({
       >
         <div className="space-y-3 border-b px-4 py-4">
           <h2 className="text-sm font-semibold">{personalWorkspaceName}</h2>
-          <SkillStatusFilter status={library.data.status} />
+          <SkillStatusFilter status={status} />
         </div>
         <SkillLocalSyncPrefixForm personalId={personalId} prefix={localSyncPrefix} />
         <ul className="space-y-1 p-3">
@@ -182,6 +216,15 @@ export function SkillsLibrary({
             <SkillLocalSyncName name={selectedSkill.name} prefix={localSyncPrefix} />
           </div>
         )}
+        {refreshFailed && (
+          <div className="p-4">
+            <QueryError
+              title="Skills could not be refreshed"
+              message="Showing the last loaded Skills. Retry to see recent changes."
+              onRetry={onRetry}
+            />
+          </div>
+        )}
         {setStatusMutation.error && (
           <div className="p-4">
             <QueryError
@@ -193,7 +236,7 @@ export function SkillsLibrary({
         {file && <SkillFileViewer key={file.path} file={file} />}
         {skills.length === 0 && (
           <p className="p-5 text-sm text-muted-foreground">
-            {library.data.status === 'disabled'
+            {status === 'disabled'
               ? 'No disabled skills.'
               : 'No skills yet. Ask your agent to create a skill in Patchbay.'}
           </p>

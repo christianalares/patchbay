@@ -116,8 +116,11 @@ export function skillManifest(
 const actionSchema = z.strictObject({ before: installed.nullable(), after: installed.nullable() })
 export type SkillActionEvidence = z.infer<typeof actionSchema>
 
-const directoryIdentitySchema = z.strictObject({ device: z.number(), inode: z.number() })
-export type SkillDirectoryIdentity = z.infer<typeof directoryIdentitySchema>
+export const skillDirectoryIdentitySchema = z.strictObject({
+  device: z.number(),
+  inode: z.number(),
+})
+export type SkillDirectoryIdentity = z.infer<typeof skillDirectoryIdentitySchema>
 
 export function changesSkillFiles({ before, after }: SkillActionEvidence) {
   return before?.path !== after?.path || !isDeepStrictEqual(before?.files, after?.files)
@@ -144,8 +147,9 @@ export const skillSyncJournalSchema = z
     beforeHash: sha256Schema.nullable(),
     after: skillSyncManifestSchema,
     action: actionSchema,
-    beforeTree: directoryIdentitySchema.nullable(),
-    stageTree: directoryIdentitySchema.nullable(),
+    beforeTree: skillDirectoryIdentitySchema.nullable(),
+    stageTree: skillDirectoryIdentitySchema.nullable(),
+    restored: z.strictObject({ tree: skillDirectoryIdentitySchema.nullable() }).optional(),
   })
   .refine(({ before, beforeHash, after, action, beforeTree, stageTree }) => {
     const skill = action.before ?? action.after
@@ -172,6 +176,57 @@ export const skillSyncJournalSchema = z
   })
 
 export type SkillSyncJournal = z.infer<typeof skillSyncJournalSchema>
+
+export const skillSyncCycleSchema = z
+  .strictObject({
+    version: z.literal(3),
+    stageId: z.uuid(),
+    before: skillSyncManifestSchema,
+    beforeHash: sha256Schema,
+    after: skillSyncManifestSchema,
+    moves: z
+      .array(
+        actionSchema.extend({
+          before: installed,
+          after: installed,
+          beforeTree: skillDirectoryIdentitySchema,
+          stageTree: skillDirectoryIdentitySchema,
+        }),
+      )
+      .min(2),
+    phase: z.discriminatedUnion('state', [
+      z.strictObject({ state: z.enum(['staging', 'publishing', 'rollback']) }),
+      z.strictObject({
+        state: z.literal('restored'),
+        trees: z.array(skillDirectoryIdentitySchema),
+      }),
+    ]),
+  })
+  .refine(({ before, after, moves, phase }) => {
+    if (
+      before.directory !== after.directory ||
+      (phase.state === 'restored' && phase.trees.length !== moves.length)
+    ) {
+      return false
+    }
+
+    const previous = new Map(before.installed.map((skill) => [skill.path, skill]))
+    const paths = new Set(moves.map((move) => move.before.path))
+    return (
+      paths.size === moves.length &&
+      moves.every((move, index) => {
+        const successor = moves[(index + 1) % moves.length]
+        return (
+          skillIdentity(move.before) === skillIdentity(move.after) &&
+          successor?.after.path === move.before.path &&
+          isDeepStrictEqual(previous.get(move.before.path), move.before)
+        )
+      }) &&
+      isDeepStrictEqual(moves.reduce(withSkillAction, before.installed), after.installed)
+    )
+  })
+
+export type SkillSyncCycle = z.infer<typeof skillSyncCycleSchema>
 
 export function hashSyncBytes(contents: string | Buffer) {
   return createHash('sha256').update(contents).digest('hex')

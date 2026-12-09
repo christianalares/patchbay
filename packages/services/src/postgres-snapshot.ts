@@ -380,9 +380,9 @@ async function validateSkills(
     if (skill.enabled) {
       names.add(name)
     }
-    const [error, bundle] = await tryCatch(() =>
-      validateSkillBundle(skill.files.map((file) => ({ ...file, encoding: 'base64' }))),
-    )
+    const [error, bundle] = await tryCatch(() => {
+      return validateSkillBundle(skill.files.map((file) => ({ ...file, encoding: 'base64' })))
+    })
     if (error || bundle.name !== skill.name || bundle.description !== skill.description) {
       throw restoreFailure()
     }

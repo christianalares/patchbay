@@ -470,7 +470,22 @@ test('a later CLI sync recovers a killed rename and preserves conflicting local 
   const committed = join(installation.directory, 'committed')
   const replacedParent = join(installation.directory, 'replaced-parent')
   const pendingLock = join(installation.directory, 'pending-lock')
-  for (const root of [applied, resumable, conflicting, committed, replacedParent, pendingLock]) {
+  const superseded = join(installation.directory, 'superseded')
+  const withdrawn = join(installation.directory, 'withdrawn')
+  const staged = join(installation.directory, 'staged')
+  const removedSource = join(installation.directory, 'removed-source')
+  for (const root of [
+    applied,
+    resumable,
+    conflicting,
+    committed,
+    replacedParent,
+    pendingLock,
+    superseded,
+    withdrawn,
+    staged,
+    removedSource,
+  ]) {
     const initialized = await sync(root, [before])
     expect(initialized.code, initialized.stderr || initialized.stdout).toBe(0)
   }
@@ -487,7 +502,13 @@ test('a later CLI sync recovers a killed rename and preserves conflicting local 
 
   async function crash(
     root: string,
-    when: 'files-published' | 'old-path-retired' | 'manifest-published' | 'lock-published',
+    when:
+      | 'files-published'
+      | 'old-path-retired'
+      | 'manifest-published'
+      | 'lock-published'
+      | 'journal-published'
+      | 'restoring-support',
     source = after,
   ) {
     const file = join(installation.directory, `${when}.mjs`)
@@ -500,7 +521,9 @@ const rename = fs.renameSync
 const link = fs.linkSync
 fs.linkSync = (from, to) => {
   const result = link(from, to)
-  if (${JSON.stringify(when)} === 'lock-published' && to === '.patchbay-skills.lock') {
+  if ((${JSON.stringify(when)} === 'lock-published' && to === '.patchbay-skills.lock') ||
+      (${JSON.stringify(when)} === 'journal-published' && to === ${JSON.stringify(journalName)}) ||
+      (${JSON.stringify(when)} === 'restoring-support' && to === 'openai.yaml')) {
     process.kill(process.pid, 'SIGKILL')
   }
   return result
@@ -525,6 +548,11 @@ syncBuiltinESMExports()
     const lock = await lstat(join(root, '.patchbay-skills.lock'))
     expect(lock.isFile()).toBe(true)
   }
+
+  await crash(superseded, 'old-path-retired')
+  await crash(withdrawn, 'old-path-retired')
+  await crash(staged, 'journal-published')
+  await crash(removedSource, 'old-path-retired')
 
   async function expectRecovered(root: string, extra?: string) {
     const ownership = await readFile(join(root, manifestName), 'utf8')
@@ -704,5 +732,234 @@ syncBuiltinESMExports()
     expect(blocked.stderr).toContain('SKILL_SYNC_LOCKED')
     const preserved = await stat(lockPath)
     expect(preserved.ino).toBe(existing.ino)
+  })
+
+  await test.step('a complete catalog can supersede an interrupted rename', async () => {
+    await expect(stat(join(superseded, oldFile))).rejects.toMatchObject({ code: 'ENOENT' })
+    const newestName = 'newest-fixture'
+    const edited = files.map((file) => {
+      return { ...file, content: file.content.replace(newName, newestName) }
+    })
+    await callSkillTool(mcp, update, { skillId: skill.skillId, revision: 4, files: edited })
+    const refreshed = await catalog()
+    await crash(superseded, 'restoring-support', refreshed)
+    for (const root of [superseded, staged]) {
+      const recovered = await sync(root, [refreshed])
+      expect(recovered.code, recovered.stderr || recovered.stdout).toBe(0)
+      expect((await readdir(root)).sort()).toEqual([manifestName, newestName].sort())
+      const ownership = await readFile(join(root, manifestName), 'utf8')
+      expect(JSON.parse(ownership).installed).toMatchObject([
+        { skillId: skill.skillId, revision: 5, path: newestName },
+      ])
+    }
+    const setStatus = await describeSkillTool(mcp, 'skills.set_status', 'mutating')
+    await callSkillTool(mcp, setStatus, { skillId: skill.skillId, revision: 5, enabled: false })
+    const empty = await catalog()
+    const removed = await sync(withdrawn, [empty])
+    expect(removed.code, removed.stderr || removed.stdout).toBe(0)
+    expect(await readdir(withdrawn)).toEqual([manifestName])
+    const confirmedRemoval = await sync(removedSource, [], ['--remove-source', before.sourceKey])
+    expect(confirmedRemoval.code, confirmedRemoval.stderr || confirmedRemoval.stdout).toBe(0)
+    expect(await readdir(removedSource)).toEqual([manifestName])
+  })
+})
+
+test('OAuth renames can swap unchanged managed destinations as one recoverable change', async ({
+  page,
+  installation,
+}) => {
+  test.setTimeout(90_000)
+  await using cleanup = new AsyncDisposableStack()
+  const { mcp, create, update, skill, catalog, sync } = await skillSyncFixture(
+    page,
+    installation,
+    cleanup,
+  )
+
+  function namedFiles(name: string, marker: string) {
+    return skillFiles.map((file) => {
+      const content =
+        file.path === 'SKILL.md'
+          ? file.content.replace('name: memories-fixture', `name: ${name}`)
+          : marker
+      return { ...file, content }
+    })
+  }
+
+  const otherName = 'swap-fixture'
+  const created = await callSkillTool(mcp, create, {
+    files: namedFiles(otherName, 'Other bundle\n'),
+  })
+  const other = skillCreateOutputSchema.parse(created)
+  const before = await catalog()
+  const normal = join(installation.directory, 'swap')
+  const interrupted = join(installation.directory, 'interrupted-swap')
+  const changed = join(installation.directory, 'changed-swap')
+  const edited = join(installation.directory, 'edited-swap')
+  const preparing = join(installation.directory, 'preparing-swap')
+  const manifestName = '.patchbay-skills.json'
+  for (const root of [normal, interrupted, changed, edited, preparing]) {
+    const initialized = await sync(root, [before])
+    expect(initialized.code, initialized.stderr || initialized.stdout).toBe(0)
+  }
+
+  await callSkillTool(mcp, update, {
+    skillId: skill.skillId,
+    revision: 1,
+    files: namedFiles('intermediate-fixture', 'Original bundle\n'),
+  })
+  await callSkillTool(mcp, update, {
+    skillId: other.skillId,
+    revision: 1,
+    files: namedFiles(skill.name, 'Other bundle\n'),
+  })
+  await callSkillTool(mcp, update, {
+    skillId: skill.skillId,
+    revision: 2,
+    files: namedFiles(other.name, 'Original bundle\n'),
+  })
+  const swapped = await catalog()
+
+  async function expectSwap(root: string) {
+    expect((await readdir(root)).sort()).toEqual([manifestName, skill.name, other.name].sort())
+    const ownership = await readFile(join(root, manifestName), 'utf8')
+    expect(JSON.parse(ownership).installed).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ skillId: skill.skillId, revision: 3, path: other.name }),
+        expect.objectContaining({ skillId: other.skillId, revision: 2, path: skill.name }),
+      ]),
+    )
+    expect(await readFile(join(root, skill.name, 'agents/openai.yaml'), 'utf8')).toBe(
+      'Other bundle\n',
+    )
+    expect(await readFile(join(root, other.name, 'agents/openai.yaml'), 'utf8')).toBe(
+      'Original bundle\n',
+    )
+  }
+
+  const result = await sync(normal, [swapped])
+  expect(result.code, result.stderr || result.stdout).toBe(0)
+  await expectSwap(normal)
+
+  const editedPath = join(edited, skill.name, 'agents/openai.yaml')
+  await writeFile(editedPath, 'Edited locally\n')
+  const blocked = await sync(edited, [swapped])
+  expect(blocked.code, blocked.stderr || blocked.stdout).toBe(1)
+  expect(await readFile(editedPath, 'utf8')).toBe('Edited locally\n')
+  expect(await readFile(join(edited, other.name, 'agents/openai.yaml'), 'utf8')).toBe(
+    'Other bundle\n',
+  )
+
+  await test.step('the next sync can finish a swap after only one new destination was published', async () => {
+    const preload = join(installation.directory, 'interrupt-swap.mjs')
+    await writeFile(
+      preload,
+      `
+import fs from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
+const link = fs.linkSync
+fs.linkSync = (from, to) => {
+  const result = link(from, to)
+  if (to === 'SKILL.md') {
+    process.kill(process.pid, 'SIGKILL')
+  }
+  return result
+}
+syncBuiltinESMExports()
+`,
+    )
+    const previous = await readFile(join(interrupted, manifestName), 'utf8')
+    const killed = await sync(interrupted, [swapped], [], `--import ${pathToFileURL(preload).href}`)
+    expect(killed.signal, killed.stderr || killed.stdout).toBe('SIGKILL')
+    expect(await readFile(join(interrupted, manifestName), 'utf8')).toBe(previous)
+    const unavailable = await sync(interrupted, [
+      { sourceKey: before.sourceKey, unavailable: true },
+    ])
+    expect(unavailable.stderr).toContain('SKILL_SYNC_PENDING')
+    const recovered = await sync(interrupted, [swapped])
+    expect(recovered.code, recovered.stderr || recovered.stdout).toBe(0)
+    await expectSwap(interrupted)
+  })
+
+  const interruptLink = join(installation.directory, 'interrupt-supporting-file.mjs')
+  await writeFile(
+    interruptLink,
+    `
+import fs from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
+const link = fs.linkSync
+fs.linkSync = (from, to) => {
+  const result = link(from, to)
+  if (to === 'openai.yaml') {
+    process.kill(process.pid, 'SIGKILL')
+  }
+  return result
+}
+syncBuiltinESMExports()
+`,
+  )
+  const interruption = `--import ${pathToFileURL(interruptLink).href}`
+  const partiallyPublished = await sync(changed, [swapped], [], interruption)
+  expect(partiallyPublished.signal, partiallyPublished.stderr || partiallyPublished.stdout).toBe(
+    'SIGKILL',
+  )
+
+  await test.step('an interruption during staging leaves the previous installed set intact', async () => {
+    const preload = join(installation.directory, 'interrupt-staging.mjs')
+    await writeFile(
+      preload,
+      `
+import fs from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
+const write = fs.writeFileSync
+fs.writeFileSync = (file, bytes, ...rest) => {
+  const result = write(file, bytes, ...rest)
+  if (Buffer.isBuffer(bytes) && bytes.toString().startsWith('Other bundle')) {
+    process.kill(process.pid, 'SIGKILL')
+  }
+  return result
+}
+syncBuiltinESMExports()
+`,
+    )
+    const previous = await readFile(join(preparing, manifestName), 'utf8')
+    const killed = await sync(preparing, [swapped], [], `--import ${pathToFileURL(preload).href}`)
+    expect(killed.signal, killed.stderr || killed.stdout).toBe('SIGKILL')
+    expect(await readFile(join(preparing, manifestName), 'utf8')).toBe(previous)
+    expect(await readFile(join(preparing, other.name, 'agents/openai.yaml'), 'utf8')).toBe(
+      'Other bundle\n',
+    )
+    const recovered = await sync(preparing, [swapped])
+    expect(recovered.code, recovered.stderr || recovered.stdout).toBe(0)
+    await expectSwap(preparing)
+  })
+
+  await test.step('a changed catalog can undo partial publication and finish the newly ordered renames', async () => {
+    const currentName = 'final-fixture'
+    await callSkillTool(mcp, update, {
+      skillId: skill.skillId,
+      revision: 3,
+      files: namedFiles(currentName, 'Newest bundle\n'),
+    })
+    const current = await catalog()
+    const stoppedDuringRestore = await sync(changed, [current], [], interruption)
+    expect(
+      stoppedDuringRestore.signal,
+      stoppedDuringRestore.stderr || stoppedDuringRestore.stdout,
+    ).toBe('SIGKILL')
+    const recovered = await sync(changed, [current])
+    expect(recovered.code, recovered.stderr || recovered.stdout).toBe(0)
+    expect((await readdir(changed)).sort()).toEqual([manifestName, skill.name, currentName].sort())
+    const first = await readFile(join(changed, currentName, 'agents/openai.yaml'), 'utf8')
+    const second = await readFile(join(changed, skill.name, 'agents/openai.yaml'), 'utf8')
+    expect(first).toBe('Newest bundle\n')
+    expect(second).toBe('Other bundle\n')
+    const ownership = await readFile(join(changed, manifestName), 'utf8')
+    expect(JSON.parse(ownership).installed).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ skillId: skill.skillId, revision: 4, path: currentName }),
+        expect.objectContaining({ skillId: other.skillId, revision: 2, path: skill.name }),
+      ]),
+    )
   })
 })

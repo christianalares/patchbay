@@ -65,6 +65,7 @@ test('PostgreSQL Skills confirm deletion of the chosen disabled bundle', async (
   const cancel = dialog.getByRole('button', { name: 'Cancel' })
   const confirm = dialog.getByRole('button', { name: 'Delete skill' })
   const missingSkill = { code: -32602, data: { code: 'TOOL_UNAVAILABLE' } }
+  const prefix = page.getByLabel('Local sync prefix')
 
   async function openDelete(actions = headerActions) {
     await expect(actions).toBeVisible()
@@ -110,15 +111,31 @@ test('PostgreSQL Skills confirm deletion of the chosen disabled bundle', async (
       const setStatus = await describeSkillTool(mcp, 'skills.set_status', 'mutating')
       const enabledSwitch = page.getByRole('switch', { name: 'Enabled' })
       const conflict = dialog.getByRole('alert')
+      await prefix.fill('unsaved-prefix')
       await openDelete()
       await callSkillTool(mcp, setStatus, { ...selectedTarget, enabled: true })
+      const libraryRead = (address: URL) => {
+        return (
+          address.pathname.startsWith('/_serverFn/') &&
+          decodeURIComponent(address.search).includes(selected.skillId)
+        )
+      }
+      await page.route(libraryRead, (route) => route.abort('failed'))
       await confirm.click()
       await expect(conflict).toContainText('The skill changed.')
+      await expect(dialog).toBeVisible()
+      await page.unroute(libraryRead)
+      await cancel.click()
+      await expect(prefix).toHaveValue('unsaved-prefix')
+      await expect(viewer.getByRole('heading', { name: 'openai.yaml' })).toBeVisible()
+      await expect(page.getByRole('alert')).toContainText('Skills could not be refreshed')
+
       const enabledTarget = { ...selectedTarget, revision: 2 }
       const enabledBundle = await callSkillTool(mcp, get, enabledTarget)
       expect(enabledBundle).toMatchObject({ ...enabledTarget, enabled: true, files: skillFiles })
-      await cancel.click()
+      await page.getByRole('button', { name: 'Retry' }).click()
       await expect(enabledSwitch).toBeChecked()
+      await expect(prefix).toHaveValue('unsaved-prefix')
       await expect(headerActions).toHaveCount(0)
       await tree.getByRole('button', { name: `Actions for ${selected.name}` }).click()
       await expect(page.getByRole('menuitem', { name: 'Disable', exact: true })).toBeVisible()

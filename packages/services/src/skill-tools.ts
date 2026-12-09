@@ -160,15 +160,15 @@ export function createSkillToolService(
     context: ConsumerToolAuthority,
     operation: (db: NodePgDatabase, auth: Authorization, access: SkillAccess) => T | Promise<T>,
   ) {
-    return coordinator.run(() =>
-      storage.transaction(async (db) => {
+    return coordinator.run(() => {
+      return storage.transaction(async (db) => {
         const auth = await assertAuthority(context)
         const access = clientAllowsWorkspace(auth.allowedWorkspaceIds, auth.workspaceId)
           ? await savedSkillAccess(db, context.authorizationId, auth.workspaceId)
           : 'none'
         return operation(db, auth, access)
-      }),
-    )
+      })
+    })
   }
 
   function scope(context: ConsumerToolAuthority) {
@@ -192,10 +192,16 @@ export function createSkillToolService(
     isSkillTool(toolId: string) {
       return skillTools.some((tool) => tool.toolId === toolId)
     },
-    discover(context: ConsumerToolAuthority, assertCurrent: () => void) {
-      return underAuthority(context, (_db, _auth, access) => {
-        assertCurrent()
-        return permittedSkillTools(access)
+    discover<T>(
+      context: ConsumerToolAuthority,
+      assertCurrent: () => void,
+      page: (tools: typeof skillTools) => Promise<T>,
+    ) {
+      return underAuthority(context, async (_db, auth, access) => {
+        assertLiveSkillAuthority(context, auth, assertCurrent)
+        const result = await page(permittedSkillTools(access))
+        assertLiveSkillAuthority(context, auth, assertCurrent)
+        return result
       })
     },
     describe(context: ConsumerToolAuthority, toolId: string, assertCurrent: () => void) {
@@ -221,10 +227,7 @@ export function createSkillToolService(
           dashboardOrigin: context.dashboardOrigin,
         }
         function assertLive() {
-          if (Math.min(auth.expiresAt, context.expiresAt * 1000) <= Date.now()) {
-            throw toolUnavailable()
-          }
-          assertCurrent()
+          assertLiveSkillAuthority(context, auth, assertCurrent)
         }
         assertLive()
         if (tool === createTool) {
@@ -294,6 +297,17 @@ export function createSkillToolService(
       })
     },
   }
+}
+
+function assertLiveSkillAuthority(
+  context: ConsumerToolAuthority,
+  auth: Authorization,
+  assertCurrent: () => void,
+) {
+  if (Math.min(auth.expiresAt, context.expiresAt * 1000) <= Date.now()) {
+    throw toolUnavailable()
+  }
+  assertCurrent()
 }
 
 function parseInput<T>(schema: z.ZodType<T>, value: unknown): T {

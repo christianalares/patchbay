@@ -334,10 +334,12 @@ export function createPostgresSkills(storage: PostgresDatabase) {
           status: enabled ? ('enabled' as const) : ('disabled' as const),
           skills,
           localSyncPrefix,
-          files: bundle?.files.map(({ path, content }) => ({
-            ...readSkillFile({ path, content }),
-            size: Buffer.byteLength(content, 'base64'),
-          })),
+          files: bundle?.files.map(({ path, content }) => {
+            return {
+              ...readSkillFile({ path, content }),
+              size: Buffer.byteLength(content, 'base64'),
+            }
+          }),
         }
       })
     },

@@ -18,7 +18,11 @@ import {
 import { basename, dirname, join, resolve } from 'node:path'
 import { skillBundleByteLimit, skillRootFile } from '@patchbay/contracts'
 import { OperationError, tryCatch } from '@patchbay/utils'
-import { hashSyncBytes, type InstalledSkill } from './skill-sync-evidence.js'
+import {
+  hashSyncBytes,
+  type InstalledSkill,
+  type SkillDirectoryIdentity,
+} from './skill-sync-evidence.js'
 import { hasCode } from './skill-sync-files.js'
 import { sameDirectory, withPinnedDirectory } from './skill-sync-lock.js'
 
@@ -150,14 +154,17 @@ function createTree(
   evidence: InstalledSkill,
   assertRoot: () => void,
   publish: (file: InstalledSkill['files'][number]) => void,
+  existing?: ReturnType<typeof inspectTree>,
 ) {
   assertRoot()
-  mkdirSync(path, { mode: path.startsWith('.') ? 0o700 : 0o755 })
-  const claimed = new Map([['.', lstatSync(path)]])
+  if (!existing) {
+    mkdirSync(path, { mode: path.startsWith('.') ? 0o700 : 0o755 })
+  }
+  const claimed = existing?.folders ?? new Map([['.', lstatSync(path)]])
   const root = resolve(path)
   const folders = [...expectedDirectories(evidence.files.map((file) => file.path))].sort()
   for (const folder of folders) {
-    if (folder === '.') {
+    if (claimed.has(folder)) {
       continue
     }
     assertRoot()
@@ -183,7 +190,15 @@ function createTree(
     if (!parent) {
       throw changedSkillPath(path)
     }
-    withPinnedDirectory(join(root, dirname(file.path)), parent, () => publish(file))
+    withPinnedDirectory(join(root, dirname(file.path)), parent, () => {
+      if (!existing?.files.has(file.path)) {
+        publish(file)
+      } else if (
+        !sameFile(existing.files.get(file.path), checkedFile(basename(file.path), file.sha256))
+      ) {
+        throw changedSkillPath(path)
+      }
+    })
   }
   for (const [folder, info] of claimed) {
     assertRoot()
@@ -198,38 +213,85 @@ export function stageSkill(
   evidence: InstalledSkill,
   contents: Map<string, Buffer>,
   assertRoot: () => void,
+  claim?: SkillDirectoryIdentity,
 ) {
-  createTree(path, evidence, assertRoot, ({ path, sha256 }) => {
-    const bytes = contents.get(path)
-    if (!bytes || hashSyncBytes(bytes) !== sha256) {
+  const existing = claim && inspectClaim(path, evidence, claim)
+  if (existing?.files.size || (existing && existing.folders.size !== 1)) {
+    throw changedSkillPath(path)
+  }
+
+  createTree(
+    path,
+    evidence,
+    assertRoot,
+    ({ path, sha256 }) => {
+      const bytes = contents.get(path)
+      if (!bytes || hashSyncBytes(bytes) !== sha256) {
+        throw changedSkillPath(path)
+      }
+      const file = openSync(basename(path), 'wx', 0o644)
+      try {
+        writeFileSync(file, bytes)
+        fsyncSync(file)
+      } finally {
+        closeSync(file)
+      }
+    },
+    existing,
+  )
+}
+
+function inspectClaim(
+  path: string,
+  evidence: InstalledSkill,
+  claim: SkillDirectoryIdentity,
+  allowMissing = true,
+) {
+  const tree = inspectTree(path, evidence, allowMissing)
+  if (tree.info.dev !== claim.device || tree.info.ino !== claim.inode) {
+    throw changedSkillPath(path)
+  }
+  return tree
+}
+
+function inspectLinkedTree(
+  stage: ReturnType<typeof inspectTree>,
+  live: ReturnType<typeof inspectTree>,
+  path: string,
+) {
+  for (const [file, info] of live.files) {
+    if (!sameFile(info, stage.files.get(file))) {
       throw changedSkillPath(path)
     }
-    const file = openSync(basename(path), 'wx', 0o644)
-    try {
-      writeFileSync(file, bytes)
-      fsyncSync(file)
-    } finally {
-      closeSync(file)
-    }
-  })
+  }
+  return live
 }
 
 export async function publishNewSkill(
   stage: string,
   evidence: InstalledSkill,
   assertRoot: () => void,
+  claim?: SkillDirectoryIdentity,
 ) {
   const staged = inspectTree(stage, evidence)
   const source = resolve(stage)
-  const [error] = await tryCatch(() =>
-    createTree(evidence.path, evidence, assertRoot, (file) => {
-      const path = join(source, file.path)
-      if (!sameFile(staged.files.get(file.path), checkedFile(path, file.sha256))) {
-        throw changedSkillPath(stage)
-      }
-      linkSync(path, basename(file.path))
-    }),
-  )
+  const existing =
+    claim && inspectLinkedTree(staged, inspectClaim(evidence.path, evidence, claim), evidence.path)
+  const [error] = await tryCatch(() => {
+    return createTree(
+      evidence.path,
+      evidence,
+      assertRoot,
+      (file) => {
+        const path = join(source, file.path)
+        if (!sameFile(staged.files.get(file.path), checkedFile(path, file.sha256))) {
+          throw changedSkillPath(stage)
+        }
+        linkSync(path, basename(file.path))
+      },
+      existing,
+    )
+  })
   if (error) {
     if (hasCode(error, 'EEXIST')) {
       throw changedSkillPath(evidence.path)
@@ -238,11 +300,18 @@ export async function publishNewSkill(
   }
 }
 
-export async function publishedSkillMatches(stage: string, skill: InstalledSkill) {
+export async function publishedSkillMatches(
+  stage: string,
+  skill: InstalledSkill,
+  claim?: SkillDirectoryIdentity,
+  allowMissing = false,
+) {
   const [error, matches] = await tryCatch(() => {
     const staged = inspectTree(stage, skill)
-    const live = inspectTree(skill.path, skill)
-    return [...live.files].every(([path, info]) => sameFile(info, staged.files.get(path)))
+    const live = claim
+      ? inspectClaim(skill.path, skill, claim, allowMissing)
+      : inspectTree(skill.path, skill)
+    return inspectLinkedTree(staged, live, skill.path)
   })
   if (error && !treeChanged(error)) {
     throw error
@@ -250,11 +319,20 @@ export async function publishedSkillMatches(stage: string, skill: InstalledSkill
   return !!matches
 }
 
-export function retireSkill(skill: InstalledSkill, backup: string, assertRoot: () => void) {
+export function retireSkill(
+  skill: InstalledSkill,
+  backup: string,
+  assertRoot: () => void,
+  claim?: SkillDirectoryIdentity,
+) {
   assertRoot()
   const observed = inspectTree(skill.path, skill)
   assertRoot()
-  if (!sameDirectory(observed.info, entryAt(skill.path)) || entryAt(backup)) {
+  if (
+    (claim && (observed.info.dev !== claim.device || observed.info.ino !== claim.inode)) ||
+    !sameDirectory(observed.info, entryAt(skill.path)) ||
+    entryAt(backup)
+  ) {
     throw changedSkillPath(skill.path)
   }
   renameSync(skill.path, backup)
@@ -264,14 +342,23 @@ export function retireSkill(skill: InstalledSkill, backup: string, assertRoot: (
   }
 }
 
-export function clearSkillTree(path: string, evidence: InstalledSkill, assertRoot: () => void) {
+export function clearSkillTree(
+  path: string,
+  evidence: InstalledSkill,
+  assertRoot: () => void,
+  claim?: SkillDirectoryIdentity,
+  linkedSource?: string,
+) {
   assertRoot()
   if (!entryAt(path)) {
     return
   }
 
   // After manifest publication, prior cleanup may have removed some verified entries.
-  const tree = inspectTree(path, evidence, true)
+  const tree = claim ? inspectClaim(path, evidence, claim) : inspectTree(path, evidence, true)
+  if (linkedSource) {
+    inspectLinkedTree(inspectTree(linkedSource, evidence), tree, path)
+  }
   const root = resolve(path)
   for (const { path: file, sha256 } of evidence.files) {
     const expected = tree.files.get(file)

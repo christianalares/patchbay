@@ -704,16 +704,16 @@ export function createPostgresUserClients(
       )
     },
     setSkillAccess(authority: Authority, input: unknown) {
-      return coordinator.run(() =>
-        storage.transaction(async (db) => {
+      return coordinator.run(() => {
+        return storage.transaction(async (db) => {
           await authority.assert()
           const change = clientSkillAccessSchema.parse(input)
           const client = await requireAuthorization(authority, change, binding)
           work.assertWritable()
           await saveSkillAccess(db, client.id, change.personalId, change.access)
           return { saved: true }
-        }),
-      )
+        })
+      })
     },
     renameAuthorization(authority: Authority, input: unknown) {
       return coordinator.run(() =>

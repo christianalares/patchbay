@@ -3,8 +3,10 @@ import {
   type InstalledSkill,
   installedIdentity,
   type SkillActionEvidence,
+  type SkillContribution,
   type SkillSourceAuthority,
   type SkillSourceEvidence,
+  type SkillSyncCycle,
   type SkillSyncJournal,
   type SkillSyncManifest,
   type SkillWithdrawal,
@@ -132,8 +134,19 @@ function orderSkillActions(actions: SkillAction[]) {
     }
   }
 
-  // A cycle still has occupied destinations. The publisher leaves those copies in place.
-  return [...ready, ...waiting.values()]
+  const groups = ready.map((action) => [action])
+  for (const start of waiting.keys()) {
+    const cycle = []
+    let action: SkillAction | undefined = start
+    while (action && waiting.has(action)) {
+      cycle.push(action)
+      const successor: SkillAction | undefined = waiting.get(action)
+      waiting.delete(action)
+      action = successor
+    }
+    groups.push(cycle)
+  }
+  return groups
 }
 
 export function planSkillSync(
@@ -207,33 +220,103 @@ export function planSkillSync(
   return { actions: orderSkillActions(actions), unchanged, conflicts, withdrawals }
 }
 
-export function supportsPendingAction(pending: SkillSyncJournal, selection: SourceSelection) {
+export type PendingSkillAuthority = 'confirmed' | 'superseded' | 'unavailable'
+
+export function pendingSkillAuthority(
+  pending: SkillSyncJournal | SkillSyncCycle,
+  selection: SourceSelection,
+): PendingSkillAuthority {
+  const moves = pending.version === 2 ? [pending.action] : pending.moves
   const selected = selectSkillSources(pending.before?.sources ?? [], selection)
   const plan = planSkillSync(pending.before, selected)
-  const proposed = plan.actions.some(({ before, after }) => {
-    return isDeepStrictEqual({ before, after }, pending.action)
-  })
-  const { after } = pending.action
-  if (!proposed || !after) {
-    return proposed
-  }
-
-  const identity = skillIdentity(after)
-  const original = pending.after.sources.filter(({ installationId, entries }) => {
-    return entries.some(({ skillId }) => installedIdentity(installationId, skillId) === identity)
-  })
-  return selected.accepted.some(({ binding, entries }) => {
-    const contributes = entries.some(({ evidence }) => {
-      return installedIdentity(binding.installationId, evidence.skillId) === identity
-    })
+  const proposed = plan.actions.some((group) => {
     return (
-      contributes &&
-      original.some((source) => {
-        return (
-          isDeepStrictEqual(authorityOf(source), authorityOf(binding)) ||
-          (source.sourceKey === binding.sourceKey && selection.rebind.has(binding.sourceKey))
-        )
+      group.length === moves.length &&
+      moves.every((move) => {
+        return group.some(({ before, after }) => {
+          return isDeepStrictEqual({ before, after }, { before: move.before, after: move.after })
+        })
       })
     )
   })
+  const results = moves.map((move) => {
+    return pendingActionAuthority(pending, move, selection, selected, proposed)
+  })
+  if (results.includes('superseded')) {
+    return 'superseded'
+  }
+  return results.every((result) => result === 'confirmed') ? 'confirmed' : 'unavailable'
+}
+
+function contributesInstalledSkill(entry: SkillContribution, skill: InstalledSkill) {
+  return (
+    entry.revision === skill.revision &&
+    entry.path === skill.path &&
+    isDeepStrictEqual(entry.files, skill.files)
+  )
+}
+
+function pendingActionAuthority(
+  pending: Pick<SkillSyncJournal, 'before' | 'after'>,
+  { before, after }: SkillActionEvidence,
+  selection: SourceSelection,
+  selected: ReturnType<typeof selectSkillSources>,
+  proposed: boolean,
+): PendingSkillAuthority {
+  if (!after && proposed) {
+    return 'confirmed'
+  }
+
+  const skill = after ?? before
+  if (!skill) {
+    return 'unavailable'
+  }
+
+  const identity = skillIdentity(skill)
+  const original = after
+    ? pending.after.sources
+        .filter((source) => {
+          return source.entries.some((entry) => {
+            return (
+              installedIdentity(source.installationId, entry.skillId) === identity &&
+              contributesInstalledSkill(entry, after)
+            )
+          })
+        })
+        .map(authorityOf)
+    : (withdrawalAuthorities(pending.before).get(identity) ?? [])
+  let superseded = false
+  for (const authority of original) {
+    if (selection.remove.has(authority.sourceKey)) {
+      superseded = true
+      continue
+    }
+
+    const source = selected.accepted.find(
+      ({ binding }) => binding.sourceKey === authority.sourceKey,
+    )
+    if (!source) {
+      continue
+    }
+    const sameAuthority = isDeepStrictEqual(authorityOf(source.binding), authority)
+    if (!sameAuthority && !selection.rebind.has(authority.sourceKey)) {
+      continue
+    }
+
+    const entry = source.entries.find(({ evidence }) => {
+      return installedIdentity(source.binding.installationId, evidence.skillId) === identity
+    })?.evidence
+    const matches = after && entry && contributesInstalledSkill(entry, after)
+    if (proposed && matches) {
+      return 'confirmed'
+    }
+    if (
+      !sameAuthority ||
+      (after ? !entry || (entry.revision >= after.revision && !matches) : !!entry)
+    ) {
+      superseded = true
+    }
+  }
+
+  return superseded ? 'superseded' : 'unavailable'
 }

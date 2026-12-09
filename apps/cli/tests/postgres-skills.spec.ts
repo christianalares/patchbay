@@ -4,6 +4,7 @@ import {
   skillListOutputSchema,
 } from '@patchbay/contracts'
 import type { Page } from '@playwright/test'
+import { z } from 'zod'
 import { openClientGrantAction } from './client-controls.js'
 import { friend, operator } from './github-fixture.js'
 import { expect } from './installation.js'
@@ -81,9 +82,27 @@ test('PostgreSQL Personal Skills save and read a complete bundle through OAuth',
     try {
       const access = await openSkillsAccess(page, url, clientName)
       const clientUrl = page.url()
+      const discoveryPage = z.object({
+        items: z.array(z.object({ toolName: z.string() })),
+        nextCursor: z.string().optional(),
+      })
+      async function searchBuiltIns(limit: number, cursor?: string) {
+        const found = await mcp.callTool({
+          name: 'patchbay.search',
+          arguments: { kind: 'built-in-tools', limit, cursor },
+        })
+        return discoveryPage.parse(found.structuredContent)
+      }
+
       await expect(access).toContainText('No access')
       expect(await discoverSkillTools(mcp)).toEqual([])
+      expect(await searchBuiltIns(20)).toEqual({ items: [{ toolName: 'connections.list' }] })
       await changeSkillsAccess(page, 'Write')
+      const firstBuiltIn = await searchBuiltIns(1)
+      expect(firstBuiltIn.nextCursor).toBeDefined()
+      const secondBuiltIn = await searchBuiltIns(1, firstBuiltIn.nextCursor)
+      expect(secondBuiltIn.items).toHaveLength(1)
+      expect(secondBuiltIn.items).not.toEqual(firstBuiltIn.items)
 
       const list = await describeSkillTool(mcp, 'skills.list')
       const create = await describeSkillTool(mcp, 'skills.create')
@@ -237,6 +256,9 @@ test('PostgreSQL Personal Skills save and read a complete bundle through OAuth',
 
       await page.goto(clientUrl)
       await changeSkillsAccess(page, 'Read')
+      await expect(searchBuiltIns(1, firstBuiltIn.nextCursor)).rejects.toMatchObject(
+        mcpError('SEARCH_CHANGED'),
+      )
       expect((await discoverSkillTools(mcp)).map(({ toolName }) => toolName).sort()).toEqual([
         'skills.get',
         'skills.list',

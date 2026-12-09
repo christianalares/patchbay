@@ -452,8 +452,9 @@ export function createPostgresConsumerTools(
         }
 
         if (args.kind === 'built-in-tools' || args.connectionId === builtInPatchbayConnection.id) {
-          const permitted = await skills.discover(context, live.assertCurrent)
-          return searchBuiltInConnectionTools(args, context, key, installationId, permitted)
+          return skills.discover(context, live.assertCurrent, (permitted) => {
+            return searchBuiltInConnectionTools(args, context, key, installationId, permitted)
+          })
         }
 
         const inventoryBootstrap = isConnectionInventoryBootstrap(args)

@@ -125,10 +125,9 @@ async function pinnedSource({ sourceKey, pages, bundles }: z.infer<typeof availa
         name: entry.name,
         revision: entry.revision,
         path: prepared.installedName,
-        files: Array.from(contents, ([path, content]) => ({
-          path,
-          sha256: createHash('sha256').update(content).digest('hex'),
-        })),
+        files: Array.from(contents, ([path, content]) => {
+          return { path, sha256: createHash('sha256').update(content).digest('hex') }
+        }),
       },
       contents,
     })
@@ -141,9 +140,9 @@ async function pinnedSource({ sourceKey, pages, bundles }: z.infer<typeof availa
     workspaceId,
     localSyncPrefix,
   }
-  const verified = entriesWithContents.sort((left, right) =>
-    left.evidence.skillId.localeCompare(right.evidence.skillId),
-  )
+  const verified = entriesWithContents.sort((left, right) => {
+    return left.evidence.skillId.localeCompare(right.evidence.skillId)
+  })
 
   return { binding, entries: verified }
 }
