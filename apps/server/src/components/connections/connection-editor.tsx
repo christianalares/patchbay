@@ -1,5 +1,5 @@
 import { useMutation } from '@tanstack/react-query'
-import { Link, useNavigate } from '@tanstack/react-router'
+import { useNavigate } from '@tanstack/react-router'
 import { useContext } from 'react'
 import { connectionAccessDenied } from '../../lib/connection-workspace'
 import { mutationOptions } from '../../mutations'
@@ -163,15 +163,11 @@ export function ConnectionEditor({
 }
 
 export function ConnectionMcpSetup({ advanced = false }: { advanced?: boolean }) {
-  const routes = useConnectionRoutes()
   const scope = useConnectionWorkspace()
   const simple = !!scope || !advanced
 
   return (
     <main className="space-y-6">
-      <Link {...routes.add()} className="text-sm text-muted-foreground hover:underline">
-        ← Choose an app
-      </Link>
       <ConnectionEditor key={String(simple)} connection={undefined} simple={simple} />
     </main>
   )

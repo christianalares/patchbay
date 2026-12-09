@@ -1,34 +1,55 @@
 import { useQuery } from '@tanstack/react-query'
-import { createFileRoute, Link } from '@tanstack/react-router'
+import { createFileRoute } from '@tanstack/react-router'
 import { ConnectionEditor } from '../../../../../../../components/connections/connection-editor'
 import { connectionAppSearch } from '../../../../../../../components/connections/connection-workspace'
+import { ConnectionsBreadcrumbs } from '../../../../../../../components/connections/connections-breadcrumbs'
 import { WorkspaceOAuthSetup } from '../../../../../../../components/connections/workspace-oauth-setup'
 import { WorkspaceOpenapiSetup } from '../../../../../../../components/connections/workspace-openapi-setup'
 import { PageMain } from '../../../../../../../components/page'
-import { workspaceAccessDenied } from '../../../../../../../lib/connection-workspace'
+import { canManageConnections } from '../../../../../../../components/workspaces/workspace-connections'
+import { accessibleWorkspaceData } from '../../../../../../../lib/connection-workspace'
 import { queryOptions } from '../../../../../../../queries'
 
 export const Route = createFileRoute('/_protected/workspaces/$workspaceId/connections/new/app/')({
+  staticData: { headerBreadcrumbs: AppSetupBreadcrumbs },
   validateSearch: connectionAppSearch,
   component: Screen,
 })
 
-function Screen() {
+function useSelectedApp() {
   const { personalId, selectedWorkspace } = Route.useRouteContext()
+  const { workspaceId } = Route.useParams()
   const search = Route.useSearch()
-  const library = useQuery(
-    queryOptions.catalog.library({ personalId, workspaceId: selectedWorkspace.id }),
-  )
-  const app = library.data?.find(
+  const canLoad = Boolean(selectedWorkspace && canManageConnections(selectedWorkspace))
+  const library = useQuery({
+    ...queryOptions.catalog.library({ personalId, workspaceId }),
+    enabled: canLoad,
+  })
+  const apps = canLoad ? accessibleWorkspaceData(library) : undefined
+  const app = apps?.find(
     (item) =>
       item.providerId === search.provider &&
       item.origin === search.origin &&
       item.setupId === search.setup,
   )
-  if (library.error && (!app || workspaceAccessDenied(library.error))) {
-    return <p role="alert">{library.error.message}</p>
+
+  return { app, search, error: library.error, isPending: library.isPending }
+}
+
+function AppSetupBreadcrumbs() {
+  const { workspaceId } = Route.useParams()
+  const { app } = useSelectedApp()
+
+  return <ConnectionsBreadcrumbs current={app?.name ?? 'App setup'} workspaceId={workspaceId} />
+}
+
+function Screen() {
+  const { app, search, error, isPending } = useSelectedApp()
+
+  if (error && !app) {
+    return <p role="alert">{error.message}</p>
   }
-  if (library.isPending) {
+  if (isPending) {
     return <p role="status">Loading app…</p>
   }
   const preset = search.method === 'token' ? app?.tokenPreset : app?.preset
@@ -37,14 +58,7 @@ function Screen() {
   }
   return (
     <PageMain>
-      <Link
-        to="/connections/new"
-        search={{ workspace: selectedWorkspace.id }}
-        className="text-sm text-muted-foreground hover:underline"
-      >
-        ← Choose an app
-      </Link>
-      {library.error && <p role="alert">{library.error.message} Your draft is retained.</p>}
+      {error && <p role="alert">{error.message} Your draft is retained.</p>}
       {preset.kind === 'oauth' ? (
         <WorkspaceOAuthSetup
           key={app.providerId}

@@ -2,6 +2,10 @@ import { useQuery } from '@tanstack/react-query'
 import { createFileRoute, Link, notFound } from '@tanstack/react-router'
 import { z } from 'zod'
 import { connectionAppSearch } from '../../../../../components/connections/connection-workspace'
+import {
+  DashboardBreadcrumbLink,
+  DashboardBreadcrumbs,
+} from '../../../../../components/dashboard/dashboard-breadcrumbs'
 import { PageHeading } from '../../../../../components/dashboard/page-heading'
 import { LoadingRows, QueryError } from '../../../../../components/dashboard/query-state'
 import { Icon } from '../../../../../components/icon'
@@ -10,6 +14,7 @@ import { workspaceChoices } from '../../../../../components/workspaces/workspace
 import { accessibleWorkspaceData } from '../../../../../lib/connection-workspace'
 import { queryOptions } from '../../../../../queries'
 export const Route = createFileRoute('/_protected/connections/new/destination/')({
+  staticData: { headerBreadcrumbs: DestinationBreadcrumbs },
   validateSearch: z.discriminatedUnion('kind', [
     connectionAppSearch.extend({ kind: z.literal('app') }),
     z.object({ kind: z.literal('mcp') }),
@@ -22,6 +27,23 @@ export const Route = createFileRoute('/_protected/connections/new/destination/')
   },
   component: Destination,
 })
+
+function DestinationBreadcrumbs() {
+  return (
+    <DashboardBreadcrumbs
+      ancestors={[
+        <DashboardBreadcrumbLink key="connections" to="/connections">
+          Connections
+        </DashboardBreadcrumbLink>,
+        <DashboardBreadcrumbLink key="library" to="/connections/new">
+          Add Connection
+        </DashboardBreadcrumbLink>,
+      ]}
+      current="Choose a workspace"
+    />
+  )
+}
+
 function Destination() {
   const { personalId } = Route.useRouteContext()
   const search = Route.useSearch()
@@ -30,9 +52,6 @@ function Destination() {
 
   return (
     <PageMain className="max-w-2xl">
-      <Link to="/connections/new" className="text-sm text-muted-foreground hover:underline">
-        ← App library
-      </Link>
       <PageHeading title="Choose a workspace" description="Where should this Connection belong?" />
       {directory.error && (
         <QueryError
