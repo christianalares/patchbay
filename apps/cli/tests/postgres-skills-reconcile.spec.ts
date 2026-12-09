@@ -413,7 +413,7 @@ test('a complete OAuth Skills catalog reconciles revisions of the same installed
     }
     await callSkillTool(mcp, create, { files: namedFiles('chain-one') })
     await callSkillTool(mcp, create, { files: namedFiles('chain-two') })
-    const chained = await catalog()
+    const chained = await catalog(alternate)
     const initialized = await sync([chained])
     expect(initialized.code, initialized.stderr || initialized.stdout).toBe(0)
     const [receiver, vacating] = chained.bundles
@@ -433,7 +433,7 @@ test('a complete OAuth Skills catalog reconciles revisions of the same installed
       revision: receiver.revision,
       files: namedFiles(vacating.name),
     })
-    const moved = await catalog()
+    const moved = await catalog(alternate)
     const reconciled = await sync([moved])
     expect(reconciled.code, reconciled.stderr || reconciled.stdout).toBe(0)
     expect(JSON.parse(reconciled.stdout).installed).toMatchObject([
@@ -528,9 +528,10 @@ syncBuiltinESMExports()
 
   async function expectRecovered(root: string, extra?: string) {
     const ownership = await readFile(join(root, manifestName), 'utf8')
-    const expected = [{ skillId: skill.skillId, revision: 2, path: newName }]
     expect(JSON.parse(ownership).installed).toEqual(
-      expect.arrayContaining(expected.map((entry) => expect.objectContaining(entry))),
+      expect.arrayContaining([
+        expect.objectContaining({ skillId: skill.skillId, revision: 2, path: newName }),
+      ]),
     )
     const files = await readdir(root)
     expect(files.sort()).toEqual([manifestName, newName, ...(extra ? [extra] : [])].sort())
