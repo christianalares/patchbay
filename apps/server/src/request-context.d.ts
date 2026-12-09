@@ -29,6 +29,7 @@ declare module '@tanstack/react-router' {
           connections: PostgresInstallation['connections']
           memberConnectionGrants: PostgresInstallation['memberConnectionGrants']
           userClients: PostgresInstallation['userClients']
+          skills: PostgresInstallation['skills']
         }
         peer: string
         origin: string

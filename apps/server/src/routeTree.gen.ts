@@ -17,6 +17,7 @@ import { Route as ProtectedClientsIndexRouteImport } from './routes/_protected/c
 import { Route as ProtectedConnectionsIndexRouteImport } from './routes/_protected/connections/index'
 import { Route as ProtectedConnectionsPatchbayRouteRouteImport } from './routes/_protected/connections/patchbay/route'
 import { Route as ProtectedProfileIndexRouteImport } from './routes/_protected/profile/index'
+import { Route as ProtectedSkillsIndexRouteImport } from './routes/_protected/skills/index'
 import { Route as ProtectedWorkspacesIndexRouteImport } from './routes/_protected/workspaces/index'
 import { Route as ProtectedWorkspacesWorkspaceIdRouteRouteImport } from './routes/_protected/workspaces/$workspaceId/route'
 import { Route as PublicLoginIndexRouteImport } from './routes/_public/login/index'
@@ -26,6 +27,7 @@ import { Route as PrototypeDashboardIndexRouteImport } from './routes/prototype/
 import { Route as ProtectedConnectionsNewIndexRouteImport } from './routes/_protected/connections/new/index'
 import { Route as ProtectedConnectionsPatchbayIndexRouteImport } from './routes/_protected/connections/patchbay/index'
 import { Route as ProtectedConnectionsPatchbayToolsRouteImport } from './routes/_protected/connections/patchbay/tools'
+import { Route as ProtectedSkillsSkillIdIndexRouteImport } from './routes/_protected/skills/$skillId/index'
 import { Route as ProtectedWorkspacesWorkspaceIdIndexRouteImport } from './routes/_protected/workspaces/$workspaceId/index'
 import { Route as ProtectedWorkspacesWorkspaceIdConnectionsRouteRouteImport } from './routes/_protected/workspaces/$workspaceId/connections/route'
 import { Route as ProtectedWorkspacesNewIndexRouteImport } from './routes/_protected/workspaces/new/index'
@@ -85,6 +87,11 @@ const ProtectedProfileIndexRoute = ProtectedProfileIndexRouteImport.update({
   path: '/profile/',
   getParentRoute: () => ProtectedRouteRoute,
 } as any)
+const ProtectedSkillsIndexRoute = ProtectedSkillsIndexRouteImport.update({
+  id: '/skills/',
+  path: '/skills/',
+  getParentRoute: () => ProtectedRouteRoute,
+} as any)
 const ProtectedWorkspacesIndexRoute =
   ProtectedWorkspacesIndexRouteImport.update({
     id: '/workspaces/',
@@ -134,6 +141,12 @@ const ProtectedConnectionsPatchbayToolsRoute =
     id: '/tools',
     path: '/tools',
     getParentRoute: () => ProtectedConnectionsPatchbayRouteRoute,
+  } as any)
+const ProtectedSkillsSkillIdIndexRoute =
+  ProtectedSkillsSkillIdIndexRouteImport.update({
+    id: '/skills/$skillId/',
+    path: '/skills/$skillId/',
+    getParentRoute: () => ProtectedRouteRoute,
   } as any)
 const ProtectedWorkspacesWorkspaceIdIndexRoute =
   ProtectedWorkspacesWorkspaceIdIndexRouteImport.update({
@@ -266,6 +279,7 @@ export interface FileRoutesByFullPath {
   '/clients/': typeof ProtectedClientsIndexRoute
   '/connections/': typeof ProtectedConnectionsIndexRoute
   '/profile/': typeof ProtectedProfileIndexRoute
+  '/skills/': typeof ProtectedSkillsIndexRoute
   '/workspaces/': typeof ProtectedWorkspacesIndexRoute
   '/login/': typeof PublicLoginIndexRoute
   '/recovery/': typeof PublicRecoveryIndexRoute
@@ -275,6 +289,7 @@ export interface FileRoutesByFullPath {
   '/connections/patchbay/tools': typeof ProtectedConnectionsPatchbayToolsRoute
   '/connections/new/': typeof ProtectedConnectionsNewIndexRoute
   '/connections/patchbay/': typeof ProtectedConnectionsPatchbayIndexRoute
+  '/skills/$skillId/': typeof ProtectedSkillsSkillIdIndexRoute
   '/workspaces/$workspaceId/': typeof ProtectedWorkspacesWorkspaceIdIndexRoute
   '/workspaces/new/': typeof ProtectedWorkspacesNewIndexRoute
   '/invitations/$invitationId/': typeof PublicInvitationsInvitationIdIndexRoute
@@ -299,6 +314,7 @@ export interface FileRoutesByTo {
   '/clients': typeof ProtectedClientsIndexRoute
   '/connections': typeof ProtectedConnectionsIndexRoute
   '/profile': typeof ProtectedProfileIndexRoute
+  '/skills': typeof ProtectedSkillsIndexRoute
   '/workspaces': typeof ProtectedWorkspacesIndexRoute
   '/login': typeof PublicLoginIndexRoute
   '/recovery': typeof PublicRecoveryIndexRoute
@@ -308,6 +324,7 @@ export interface FileRoutesByTo {
   '/connections/patchbay/tools': typeof ProtectedConnectionsPatchbayToolsRoute
   '/connections/new': typeof ProtectedConnectionsNewIndexRoute
   '/connections/patchbay': typeof ProtectedConnectionsPatchbayIndexRoute
+  '/skills/$skillId': typeof ProtectedSkillsSkillIdIndexRoute
   '/workspaces/$workspaceId': typeof ProtectedWorkspacesWorkspaceIdIndexRoute
   '/workspaces/new': typeof ProtectedWorkspacesNewIndexRoute
   '/invitations/$invitationId': typeof PublicInvitationsInvitationIdIndexRoute
@@ -336,6 +353,7 @@ export interface FileRoutesById {
   '/_protected/clients/': typeof ProtectedClientsIndexRoute
   '/_protected/connections/': typeof ProtectedConnectionsIndexRoute
   '/_protected/profile/': typeof ProtectedProfileIndexRoute
+  '/_protected/skills/': typeof ProtectedSkillsIndexRoute
   '/_protected/workspaces/': typeof ProtectedWorkspacesIndexRoute
   '/_public/login/': typeof PublicLoginIndexRoute
   '/_public/recovery/': typeof PublicRecoveryIndexRoute
@@ -345,6 +363,7 @@ export interface FileRoutesById {
   '/_protected/connections/patchbay/tools': typeof ProtectedConnectionsPatchbayToolsRoute
   '/_protected/connections/new/': typeof ProtectedConnectionsNewIndexRoute
   '/_protected/connections/patchbay/': typeof ProtectedConnectionsPatchbayIndexRoute
+  '/_protected/skills/$skillId/': typeof ProtectedSkillsSkillIdIndexRoute
   '/_protected/workspaces/$workspaceId/': typeof ProtectedWorkspacesWorkspaceIdIndexRoute
   '/_protected/workspaces/new/': typeof ProtectedWorkspacesNewIndexRoute
   '/_public/invitations/$invitationId/': typeof PublicInvitationsInvitationIdIndexRoute
@@ -373,6 +392,7 @@ export interface FileRouteTypes {
     | '/clients/'
     | '/connections/'
     | '/profile/'
+    | '/skills/'
     | '/workspaces/'
     | '/login/'
     | '/recovery/'
@@ -382,6 +402,7 @@ export interface FileRouteTypes {
     | '/connections/patchbay/tools'
     | '/connections/new/'
     | '/connections/patchbay/'
+    | '/skills/$skillId/'
     | '/workspaces/$workspaceId/'
     | '/workspaces/new/'
     | '/invitations/$invitationId/'
@@ -406,6 +427,7 @@ export interface FileRouteTypes {
     | '/clients'
     | '/connections'
     | '/profile'
+    | '/skills'
     | '/workspaces'
     | '/login'
     | '/recovery'
@@ -415,6 +437,7 @@ export interface FileRouteTypes {
     | '/connections/patchbay/tools'
     | '/connections/new'
     | '/connections/patchbay'
+    | '/skills/$skillId'
     | '/workspaces/$workspaceId'
     | '/workspaces/new'
     | '/invitations/$invitationId'
@@ -442,6 +465,7 @@ export interface FileRouteTypes {
     | '/_protected/clients/'
     | '/_protected/connections/'
     | '/_protected/profile/'
+    | '/_protected/skills/'
     | '/_protected/workspaces/'
     | '/_public/login/'
     | '/_public/recovery/'
@@ -451,6 +475,7 @@ export interface FileRouteTypes {
     | '/_protected/connections/patchbay/tools'
     | '/_protected/connections/new/'
     | '/_protected/connections/patchbay/'
+    | '/_protected/skills/$skillId/'
     | '/_protected/workspaces/$workspaceId/'
     | '/_protected/workspaces/new/'
     | '/_public/invitations/$invitationId/'
@@ -534,6 +559,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProtectedProfileIndexRouteImport
       parentRoute: typeof ProtectedRouteRoute
     }
+    '/_protected/skills/': {
+      id: '/_protected/skills/'
+      path: '/skills'
+      fullPath: '/skills/'
+      preLoaderRoute: typeof ProtectedSkillsIndexRouteImport
+      parentRoute: typeof ProtectedRouteRoute
+    }
     '/_protected/workspaces/': {
       id: '/_protected/workspaces/'
       path: '/workspaces'
@@ -596,6 +628,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/connections/patchbay/tools'
       preLoaderRoute: typeof ProtectedConnectionsPatchbayToolsRouteImport
       parentRoute: typeof ProtectedConnectionsPatchbayRouteRoute
+    }
+    '/_protected/skills/$skillId/': {
+      id: '/_protected/skills/$skillId/'
+      path: '/skills/$skillId'
+      fullPath: '/skills/$skillId/'
+      preLoaderRoute: typeof ProtectedSkillsSkillIdIndexRouteImport
+      parentRoute: typeof ProtectedRouteRoute
     }
     '/_protected/workspaces/$workspaceId/': {
       id: '/_protected/workspaces/$workspaceId/'
@@ -835,8 +874,10 @@ interface ProtectedRouteRouteChildren {
   ProtectedClientsIndexRoute: typeof ProtectedClientsIndexRoute
   ProtectedConnectionsIndexRoute: typeof ProtectedConnectionsIndexRoute
   ProtectedProfileIndexRoute: typeof ProtectedProfileIndexRoute
+  ProtectedSkillsIndexRoute: typeof ProtectedSkillsIndexRoute
   ProtectedWorkspacesIndexRoute: typeof ProtectedWorkspacesIndexRoute
   ProtectedConnectionsNewIndexRoute: typeof ProtectedConnectionsNewIndexRoute
+  ProtectedSkillsSkillIdIndexRoute: typeof ProtectedSkillsSkillIdIndexRoute
   ProtectedWorkspacesNewIndexRoute: typeof ProtectedWorkspacesNewIndexRoute
   ProtectedClientsAuthorizationIdAccessIndexRoute: typeof ProtectedClientsAuthorizationIdAccessIndexRoute
   ProtectedConnectionsNewDestinationIndexRoute: typeof ProtectedConnectionsNewDestinationIndexRoute
@@ -851,8 +892,10 @@ const ProtectedRouteRouteChildren: ProtectedRouteRouteChildren = {
   ProtectedClientsIndexRoute: ProtectedClientsIndexRoute,
   ProtectedConnectionsIndexRoute: ProtectedConnectionsIndexRoute,
   ProtectedProfileIndexRoute: ProtectedProfileIndexRoute,
+  ProtectedSkillsIndexRoute: ProtectedSkillsIndexRoute,
   ProtectedWorkspacesIndexRoute: ProtectedWorkspacesIndexRoute,
   ProtectedConnectionsNewIndexRoute: ProtectedConnectionsNewIndexRoute,
+  ProtectedSkillsSkillIdIndexRoute: ProtectedSkillsSkillIdIndexRoute,
   ProtectedWorkspacesNewIndexRoute: ProtectedWorkspacesNewIndexRoute,
   ProtectedClientsAuthorizationIdAccessIndexRoute:
     ProtectedClientsAuthorizationIdAccessIndexRoute,

@@ -12,6 +12,7 @@ export async function controlledClient(
   send: typeof fetch = fetch,
   callbackHostname = '127.0.0.1',
 ) {
+  await using startup = new AsyncDisposableStack()
   const callbacks: URL[] = []
   const callbackCookies: (string | undefined)[] = []
   const listener = createServer((request, response) => {
@@ -23,6 +24,12 @@ export async function controlledClient(
   })
   listener.listen(0, '127.0.0.1')
   await once(listener, 'listening')
+  startup.defer(async () => {
+    const closed = once(listener, 'close')
+    listener.close()
+    listener.closeAllConnections()
+    await closed
+  })
   const address = listener.address()
 
   if (!address || typeof address === 'string') {
@@ -49,6 +56,7 @@ export async function controlledClient(
     client_id: string
     client_secret?: string
   }
+  const cleanup = startup.move()
 
   return {
     id: metadata.client_id,
@@ -131,10 +139,6 @@ export async function controlledClient(
         }),
       })
     },
-    async close() {
-      listener.closeAllConnections()
-      listener.close()
-      await once(listener, 'close')
-    },
+    close: () => cleanup.disposeAsync(),
   }
 }
