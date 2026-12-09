@@ -168,14 +168,14 @@ export async function updateClientSkill(
   { skillId, revision, files }: typeof skillUpdateInputSchema._output,
   assertCurrent: () => void,
 ) {
-  const identity = and(
+  const skillInWorkspace = and(
     eq(personalSkill.id, skillId),
     eq(personalSkill.workspaceId, scope.workspaceId),
   )
   const [current] = await db
     .select({ ...skillSummaryColumns, files: personalSkill.files })
     .from(personalSkill)
-    .where(identity)
+    .where(skillInWorkspace)
     .for('update')
   if (!current) {
     throw toolUnavailable()
@@ -200,7 +200,7 @@ export async function updateClientSkill(
     return db
       .update(personalSkill)
       .set({ ...bundle, revision: revision + 1 })
-      .where(and(identity, eq(personalSkill.revision, revision)))
+      .where(and(skillInWorkspace, eq(personalSkill.revision, revision)))
       .returning(skillSummaryColumns)
   })
   assertCurrent()

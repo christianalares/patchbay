@@ -4,6 +4,7 @@ import {
   skillListOutputSchema,
   skillUpdateOutputSchema,
 } from '@patchbay/contracts'
+import { friend } from './github-fixture.js'
 import { expect } from './installation.js'
 import {
   assertToolDenied,
@@ -48,6 +49,7 @@ function mcpError(code: string) {
 }
 
 test('a Write Client renames and replaces a complete skill revision', async ({
+  browser,
   page,
   installation,
 }) => {
@@ -161,6 +163,32 @@ test('a Write Client renames and replaces a complete skill revision', async ({
         expect(await callSkillTool(mcp, update, { ...revisedTarget, files: sameFiles })).toEqual(
           revised,
         )
+        expect(await callSkillTool(mcp, get, revisedTarget)).toEqual(revisedBundle)
+      })
+
+      await test.step('Write access is scoped to the current Personal Workspace', async () => {
+        const otherClientName = 'Other Skill Revision Client'
+        const otherPage = await browser.newPage()
+        const otherClient = await personalClient(url, otherClientName)
+        try {
+          app.github.select(friend)
+          await app.github.intercept(otherPage.context())
+          const otherTokens = await delegate(otherPage, otherClient, resource, true)
+          const otherMcp = await connectMcp(resource, otherTokens.access_token)
+          try {
+            await openSkillsAccess(otherPage, url, otherClientName)
+            await changeSkillsAccess(otherPage, 'Write')
+            const otherUpdate = await describeSkillTool(otherMcp, 'skills.update', 'mutating')
+            await expect(
+              callSkillTool(otherMcp, otherUpdate, { ...revisedTarget, files: [originalSource] }),
+            ).rejects.toMatchObject(mcpError('TOOL_UNAVAILABLE'))
+          } finally {
+            await otherMcp.close()
+          }
+        } finally {
+          await otherClient.close()
+          await otherPage.close()
+        }
         expect(await callSkillTool(mcp, get, revisedTarget)).toEqual(revisedBundle)
       })
 

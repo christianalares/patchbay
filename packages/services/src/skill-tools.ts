@@ -89,7 +89,7 @@ const createTool = skillTool(
 const updateTool = skillTool(
   'c425a839-4b6a-47c0-9b7d-ac87f8239f85',
   'skills.update',
-  'Replace a skill bundle in your Personal Workspace using its current skillId and revision. Supply SKILL.md and every file to keep. To rename, change the name in SKILL.md. Ask the User to resolve name collisions. If asked to rename and then create at the former name, call skills.create after the rename succeeds and report each outcome separately.',
+  'Replace a Personal skill using its skillId and current revision. Supply SKILL.md and every file to keep. Change the name in SKILL.md to rename it. Ask the User to resolve name collisions. If asked to reuse the former name, call skills.create after the rename succeeds and report both outcomes.',
   skillUpdateInputSchema,
   skillUpdateOutputSchema,
   'mutating',

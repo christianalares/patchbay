@@ -52,7 +52,9 @@ export async function discoverSkillTools(mcp: Client) {
 export async function describeSkillTool(
   mcp: Client,
   toolName: string,
-  classification = toolName === 'skills.create' ? 'mutating' : 'read-only',
+  expectedClassification: 'mutating' | 'read-only' = toolName === 'skills.create'
+    ? 'mutating'
+    : 'read-only',
 ) {
   const items = await discoverSkillTools(mcp)
   const item = items.find((item) => item.toolName === toolName)
@@ -69,7 +71,7 @@ export async function describeSkillTool(
     untrusted: false,
     classification: {
       provenance: 'release',
-      value: classification,
+      value: expectedClassification,
     },
   })
   const { definitionFingerprint } = z
