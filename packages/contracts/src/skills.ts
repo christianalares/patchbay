@@ -4,6 +4,7 @@ import { personalClientTargetSchema } from './consumer.js'
 export const skillBundleByteLimit = 160 * 1024
 export const skillBundleFileLimit = 64
 export const skillRootFile = 'SKILL.md'
+export const skillInstallFormat = 'install-v1'
 
 export const skillAccessSchema = z.enum(['none', 'read', 'write'])
 export const skillStatusSchema = z.enum(['enabled', 'disabled'])
@@ -26,8 +27,16 @@ export const skillLocalSyncPrefixInputSchema = z.strictObject({
   prefix: skillLocalSyncPrefixSchema,
 })
 
+export function isWindowsDeviceName(name: string) {
+  return /^(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³]|CONIN\$|CONOUT\$)$/i.test(name)
+}
+
+const skillLocalSyncNameSchema = skillNameSchema.refine((name) => !isWindowsDeviceName(name))
+
 export function localSkillName(name: string, prefix: string | null) {
-  return prefix ? `${prefix}-${name}` : name
+  const proposed = prefix ? `${prefix}-${name}` : name
+  const parsed = skillLocalSyncNameSchema.safeParse(proposed)
+  return parsed.success ? parsed.data : null
 }
 
 export const skillDescriptionSchema = z
@@ -66,27 +75,58 @@ const skillScopeFields = {
   scopeId: z.string(),
 }
 
+export const skillSyncInputSchema = z.strictObject({})
+export const skillSyncOutputSchema = z.strictObject({
+  version: z.literal(1),
+  steps: z.array(z.string()),
+  checksum: z.string(),
+})
 export const skillListInputSchema = z.strictObject({
   status: skillStatusSchema.default('enabled'),
   limit: z.int().min(1).max(50).default(20),
   cursor: z.string().optional().describe('Use nextCursor from the preceding page.'),
 })
-export const skillListOutputSchema = z.strictObject({
+const skillCatalogPageSchema = z.strictObject({
   ...skillScopeFields,
   workspaceId: z.uuid(),
-  status: skillStatusSchema,
-  entries: z.array(skillSummarySchema),
   complete: z.boolean(),
   nextCursor: z.string().optional(),
   localSyncPrefix: skillLocalSyncPrefixSchema,
 })
+export const skillListOutputSchema = z.discriminatedUnion('status', [
+  skillCatalogPageSchema.extend({
+    status: z.literal('enabled'),
+    entries: z.array(
+      skillSummarySchema.extend({ localSyncName: skillLocalSyncNameSchema.nullable() }),
+    ),
+  }),
+  skillCatalogPageSchema.extend({
+    status: z.literal('disabled'),
+    entries: z.array(skillSummarySchema),
+  }),
+])
 export const skillGetInputSchema = skillRevisionSchema.extend({
   status: skillStatusSchema.default('enabled'),
+  format: z
+    .literal(skillInstallFormat)
+    .optional()
+    .describe('Prepare an Enabled bundle for local installation.'),
 })
-export const skillGetOutputSchema = skillSummarySchema.extend({
+const skillBundleOutputSchema = skillSummarySchema.extend({
   ...skillScopeFields,
   files: skillBundleFilesSchema,
 })
+export const skillGetOutputSchema = z.union([
+  skillBundleOutputSchema,
+  skillBundleOutputSchema.extend({
+    format: z.literal(skillInstallFormat),
+    localSyncName: skillLocalSyncNameSchema,
+    files: z
+      .array(skillFileSchema.extend({ content: z.string() }))
+      .min(1)
+      .max(skillBundleFileLimit),
+  }),
+])
 export const skillCreateInputSchema = z.strictObject({
   files: skillBundleFilesSchema,
   enabled: z.boolean().default(true),

@@ -163,11 +163,18 @@ test('PostgreSQL Skills manage status on the dashboard and the same OAuth author
     ...originalDisabled,
     files: skillFiles,
   })
+  await expect(
+    callSkillTool(mcp, get, { ...pinnedDisabled, format: 'install-v1' }),
+  ).rejects.toMatchObject(mcpError('INPUT_INVALID'))
 
   await openSkillsAccess(page, url, clientName)
   await changeSkillsAccess(page, 'Read')
   const readTools = await discoverSkillTools(mcp)
-  expect(readTools.map(({ toolName }) => toolName).sort()).toEqual(['skills.get', 'skills.list'])
+  expect(readTools.map(({ toolName }) => toolName).sort()).toEqual([
+    'skills.get',
+    'skills.list',
+    'skills.sync',
+  ])
   await assertToolDenied(mcp, setStatus)
   const disabledReadAsReadClient = callSkillTool(mcp, get, pinnedDisabled)
   await expect(disabledReadAsReadClient).rejects.toMatchObject(mcpError('TOOL_UNAVAILABLE'))

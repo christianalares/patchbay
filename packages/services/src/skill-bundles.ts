@@ -1,6 +1,7 @@
 import { isUtf8 } from 'node:buffer'
+import { createHash } from 'node:crypto'
 import {
-  localSkillName,
+  isWindowsDeviceName,
   type SkillFile,
   skillBundleByteLimit,
   skillDescriptionSchema,
@@ -8,9 +9,9 @@ import {
   skillRootFile,
 } from '@patchbay/contracts'
 import { OperationError, tryCatch } from '@patchbay/utils'
-import { Composer, CST, isMap, isScalar, Parser, visit } from 'yaml'
+import { Composer, CST, isMap, Parser, Scalar, visit } from 'yaml'
+import { skillInstallChecksumPlaceholder, skillInstallMetadata } from './skill-sync-workflow.js'
 
-const windowsDeviceName = /^(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³]|CONIN\$|CONOUT\$)$/i
 const invalidPathCharacters = /[<>:"\\|?*\p{Cc}\p{Cs}]/u
 
 function invalidBundle(message: string) {
@@ -26,10 +27,7 @@ function checkedPath(path: string, entries: Map<string, 'file' | 'directory'>) {
     parts.some((part) => {
       const stem = part.split('.')[0]?.trimEnd() ?? ''
       return (
-        !part ||
-        /[. ]$/.test(part) ||
-        invalidPathCharacters.test(part) ||
-        windowsDeviceName.test(stem)
+        !part || /[. ]$/.test(part) || invalidPathCharacters.test(part) || isWindowsDeviceName(stem)
       )
     })
   ) {
@@ -55,7 +53,7 @@ function checkedPath(path: string, entries: Map<string, 'file' | 'directory'>) {
   }
 }
 
-export function validateSkillBundlePaths(paths: string[]) {
+function validateSkillBundlePaths(paths: string[]) {
   const entries = new Map<string, 'file' | 'directory'>()
   for (const path of paths) {
     checkedPath(path, entries)
@@ -63,10 +61,6 @@ export function validateSkillBundlePaths(paths: string[]) {
   if (entries.get(skillRootFile) !== 'file') {
     throw invalidBundle('Include one UTF-8 SKILL.md at the root of the skill bundle.')
   }
-}
-
-export function isPortableSkillDirectoryName(name: string) {
-  return skillNameSchema.safeParse(name).success && !windowsDeviceName.test(name)
 }
 
 function decodeFile({ encoding, content }: SkillFile) {
@@ -95,12 +89,13 @@ async function metadata(source: string) {
   if (!name.success || !description.success) {
     throw invalidBundle('SKILL.md needs a portable name and a non-blank description.')
   }
-  const nameNode = document.get('name', true)
+  const frontmatterStart = yaml[0].indexOf('\n') + 1
   return {
     name: name.data,
     description: description.data,
-    nameNode,
-    offset: yaml[0].indexOf('\n') + 1,
+    document,
+    frontmatterStart,
+    frontmatterEnd: frontmatterStart + frontmatter.length,
   }
 }
 
@@ -170,42 +165,69 @@ export async function validateSkillBundle(files: SkillFile[]) {
   return { name, description, files: stored }
 }
 
-export async function prepareLocalSkillBundle(files: SkillFile[], prefix: string | null) {
+function ownershipScalar(value: string) {
+  const scalar = new Scalar(value)
+  scalar.type = Scalar.QUOTE_DOUBLE
+  return scalar
+}
+
+function sha256(bytes: string | Buffer) {
+  return createHash('sha256').update(bytes).digest('hex')
+}
+
+export async function prepareLocalSkillBundle(
+  files: SkillFile[],
+  localSyncName: string,
+  { scopeId, skillId, revision }: { scopeId: string; skillId: string; revision: number },
+) {
   const {
-    name,
-    description,
-    nameNode,
-    offset,
+    document,
     source,
+    frontmatterStart,
+    frontmatterEnd,
     files: stored,
   } = await parseSkillBundle(files)
-  const proposed = localSkillName(name, prefix)
-  const installedName = isPortableSkillDirectoryName(proposed) ? proposed : null
-
-  if (installedName && installedName !== name) {
-    if (!isScalar(nameNode) || !nameNode.range) {
-      throw invalidBundle('SKILL.md must contain a scalar name.')
-    }
-
-    const [start, end] = nameNode.range
-    const value = source.slice(offset + start, offset + end)
-    let updated = installedName
-    if (nameNode.type === 'QUOTE_SINGLE' || nameNode.type === 'QUOTE_DOUBLE') {
-      updated = `${value[0]}${installedName}${value[0]}`
-    } else if (nameNode.type === 'BLOCK_FOLDED' || nameNode.type === 'BLOCK_LITERAL') {
-      // The portable value occupies one content line. Keep the header, comments and chomping.
-      updated = value.replace(/^([ \t]+)[a-z0-9-]+(?=\r?$)/m, `$1${installedName}`)
-    }
-
-    const root = stored.find((file) => file.path === skillRootFile)
-    if (!root || updated === value) {
-      throw invalidBundle('SKILL.md name could not be prepared for local sync.')
-    }
-    const rewritten = source.slice(0, offset + start) + updated + source.slice(offset + end)
-    root.content = Buffer.from(rewritten, 'utf8').toString('base64')
+  const authoredMetadata = document.get('metadata', true)
+  if (
+    authoredMetadata !== undefined &&
+    (!isMap(authoredMetadata) || authoredMetadata.tag === 'tag:yaml.org,2002:set')
+  ) {
+    throw invalidBundle(
+      'Use a YAML metadata mapping in SKILL.md to prepare this skill for local sync.',
+    )
   }
 
-  return { name, description, installedName, files: stored }
+  const fields = authoredMetadata ?? document.createNode({})
+  const { scope, skill, revision: revisionKey, checksum } = skillInstallMetadata
+  const digest = ownershipScalar(skillInstallChecksumPlaceholder)
+  fields.set(scope, ownershipScalar(scopeId))
+  fields.set(skill, ownershipScalar(skillId))
+  fields.set(revisionKey, ownershipScalar(String(revision)))
+  fields.set(checksum, digest)
+  document.set('name', localSyncName)
+  document.set('metadata', fields)
+
+  const opening = source.slice(0, frontmatterStart)
+  const remainder = source.slice(frontmatterEnd)
+  function installedRoot() {
+    const yaml = document.toString({ lineWidth: 0 })
+    const frontmatter = opening.endsWith('\r\n') ? yaml.replaceAll('\n', '\r\n') : yaml
+    return opening + frontmatter + remainder
+  }
+
+  const rootWithPlaceholder = installedRoot()
+  const records = stored.map(({ path, content }) => {
+    const bytes = path === skillRootFile ? rootWithPlaceholder : Buffer.from(content, 'base64')
+    return sha256(path) + sha256(bytes)
+  })
+  digest.value = sha256(records.sort().join(''))
+  const root = installedRoot()
+  return stored.map((file): SkillFile => {
+    if (file.path === skillRootFile) {
+      return { path: file.path, encoding: 'utf-8', content: root }
+    }
+    return readSkillFile(file)
+  })
 }
 
 export function readSkillFile({ path, content }: { path: string; content: string }): SkillFile {
