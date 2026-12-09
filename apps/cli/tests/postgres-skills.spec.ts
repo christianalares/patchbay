@@ -157,11 +157,10 @@ test('PostgreSQL Personal Skills save and read a complete bundle through OAuth',
       const treeBox = await tree.boundingBox()
       const viewerBox = await viewer.boundingBox()
       expect(viewerBox?.x).toBeGreaterThan(treeBox?.x ?? 0)
-      await viewer.getByRole('button', { name: 'View authored source' }).click()
       expect(await viewer.locator('code').textContent()).toBe(skillFiles[0]?.content)
       await tree.getByRole('button', { name: 'openai.yaml' }).click()
       await expect(viewer.getByRole('heading', { name: 'openai.yaml' })).toBeVisible()
-      expect(await viewer.locator('code').textContent()).toBe(skillFiles[1]?.content)
+      await expect(viewer.locator('code')).toContainText('display_name: "memories-fixture"')
       await expect(root).toHaveAttribute('aria-current', 'page')
       await expect(root).toHaveAttribute('aria-expanded', 'true')
 
