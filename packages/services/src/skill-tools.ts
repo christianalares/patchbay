@@ -85,6 +85,21 @@ const createTool = skillTool(
 )
 export const skillTools = [listTool, getTool, createTool]
 
+function permittedSkillTools(access: SkillAccess) {
+  if (access === 'none') {
+    return []
+  }
+  return skillTools.filter((tool) => tool !== createTool || access === 'write')
+}
+
+function requireSkillTool(toolId: string, access: SkillAccess) {
+  const tool = permittedSkillTools(access).find((tool) => tool.toolId === toolId)
+  if (!tool) {
+    throw toolUnavailable()
+  }
+  return tool
+}
+
 type Authorization = {
   workspaceId: string
   allowedWorkspaceIds: string[] | null
@@ -137,15 +152,12 @@ export function createSkillToolService(
     discover(context: ConsumerToolAuthority, assertCurrent: () => void) {
       return underAuthority(context, (_db, _auth, access) => {
         assertCurrent()
-        return access === 'none' ? [] : access === 'read' ? [listTool, getTool] : skillTools
+        return permittedSkillTools(access)
       })
     },
     describe(context: ConsumerToolAuthority, toolId: string, assertCurrent: () => void) {
       return underAuthority(context, (_db, _auth, access) => {
-        const tool = skillTools.find((tool) => tool.toolId === toolId)
-        if (!tool || access === 'none' || (tool === createTool && access !== 'write')) {
-          throw toolUnavailable()
-        }
+        const tool = requireSkillTool(toolId, access)
         assertCurrent()
         return tool
       })
@@ -156,10 +168,7 @@ export function createSkillToolService(
       assertCurrent: () => void,
     ) {
       return underAuthority(context, async (db, auth, access) => {
-        const tool = skillTools.find((tool) => tool.toolId === args.toolId)
-        if (!tool || access === 'none' || (tool === createTool && access !== 'write')) {
-          throw toolUnavailable()
-        }
+        const tool = requireSkillTool(args.toolId, access)
         if (tool.definitionFingerprint !== args.definitionFingerprint) {
           throw toolDefinitionChanged()
         }
@@ -205,7 +214,7 @@ export function createSkillToolService(
           localSyncPrefix,
           entries,
         ])
-        const { items, nextCursor } = toolSearchPage(
+        const { items, nextCursor } = await toolSearchPage(
           entries,
           input,
           binding,

@@ -16,7 +16,7 @@ function invalidBundle(message: string) {
   return new OperationError('INPUT_INVALID', message)
 }
 
-function checkedPath(path: string, entries: Map<string, { path: string; directory: boolean }>) {
+function checkedPath(path: string, entries: Map<string, 'file' | 'directory'>) {
   const parts = path.split('/')
   if (
     path !== path.normalize('NFC') ||
@@ -38,13 +38,19 @@ function checkedPath(path: string, entries: Map<string, { path: string; director
   let prefix = ''
   for (const [index, part] of parts.entries()) {
     prefix = index ? `${prefix}/${part}` : part
-    const key = prefix.toUpperCase().normalize('NFC')
-    const previous = entries.get(key)
-    const directory = index < parts.length - 1
-    if (previous && (!directory || !previous.directory || previous.path !== prefix)) {
+    const previous = entries.get(prefix)
+    const kind = index < parts.length - 1 ? 'directory' : 'file'
+    if (previous === 'directory' && kind === 'directory') {
+      continue
+    }
+
+    // Unicode case-insensitive matching covers case pairs that uppercase strings can miss.
+    const literal = prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    const caseInsensitivePath = new RegExp(`^${literal}$`, 'iu')
+    if ([...entries.keys()].some((saved) => caseInsensitivePath.test(saved))) {
       throw invalidBundle('Skill file paths and folders must have unique, consistent names.')
     }
-    entries.set(key, { path: prefix, directory })
+    entries.set(prefix, kind)
   }
 }
 
@@ -117,7 +123,7 @@ function parseFrontmatter(source: string) {
 }
 
 export async function validateSkillBundle(files: SkillFile[]) {
-  const entries = new Map<string, { path: string; directory: boolean }>()
+  const entries = new Map<string, 'file' | 'directory'>()
   let source: string | undefined
   let total = 0
   const stored = files.map((file) => {

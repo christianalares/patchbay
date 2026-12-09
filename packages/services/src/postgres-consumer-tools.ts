@@ -409,7 +409,7 @@ export function createPostgresConsumerTools(
           })
         }
 
-        const page = connectionInventoryPage(connections, args, context, key, installationId)
+        const page = await connectionInventoryPage(connections, args, context, key, installationId)
         assertAuthorizationTime(context, auth.expiresAt)
         assertCurrent()
 

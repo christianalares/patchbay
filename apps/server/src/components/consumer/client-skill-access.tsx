@@ -1,7 +1,9 @@
 import type { SkillAccess } from '@patchbay/contracts'
 import { useMutation } from '@tanstack/react-query'
+import { useState } from 'react'
 import { mutationOptions } from '../../mutations'
 import { QueryError } from '../dashboard/query-state'
+import { Button } from '../ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select'
 
 const accessOptions = [
@@ -22,6 +24,8 @@ export function ClientSkillAccess({
   allowed: boolean
 }) {
   const save = useMutation(mutationOptions.consumer.setClientSkillAccess())
+  const [draft, setDraft] = useState<SkillAccess | null>(null)
+
   return (
     <section
       aria-label="Personal Workspace Skills access"
@@ -34,27 +38,43 @@ export function ClientSkillAccess({
             {allowed ? 'Personal Workspace' : 'Paused by the Workspace limit'}
           </p>
         </div>
-        <Select<SkillAccess>
-          items={accessOptions}
-          value={access}
-          disabled={save.isPending}
-          onValueChange={(next) => {
-            if (next !== null && next !== access) {
-              save.mutate({ authorizationId, personalId, access: next })
+        <form
+          className="flex items-center gap-2"
+          onSubmit={(event) => {
+            event.preventDefault()
+            if (draft && draft !== access && !save.isPending) {
+              save.mutate(
+                { authorizationId, personalId, access: draft },
+                { onSuccess: () => setDraft(null) },
+              )
             }
           }}
         >
-          <SelectTrigger aria-label="Skills access">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent alignItemWithTrigger={false}>
-            {accessOptions.map(({ value, label }) => (
-              <SelectItem key={value} value={value}>
-                {label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+          <Select<SkillAccess>
+            items={accessOptions}
+            value={draft ?? access}
+            disabled={save.isPending}
+            onValueChange={setDraft}
+          >
+            <SelectTrigger aria-label="Skills access">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent alignItemWithTrigger={false}>
+              {accessOptions.map(({ value, label }) => (
+                <SelectItem key={value} value={value}>
+                  {label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Button
+            type="submit"
+            variant="outline"
+            disabled={!draft || draft === access || save.isPending}
+          >
+            {save.isPending ? 'Saving…' : 'Save access'}
+          </Button>
+        </form>
       </div>
       {save.error && (
         <QueryError title="Skills access could not be saved" message={save.error.message} />

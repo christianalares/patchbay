@@ -20,10 +20,12 @@ export function DashboardContent({
   id,
   children,
   fullWidth = false,
+  edgeToEdge = false,
 }: {
   id: string
   children: ReactNode
   fullWidth?: boolean
+  edgeToEdge?: boolean
 }) {
   const Breadcrumbs = useMatches({
     select: (matches) => {
@@ -41,8 +43,13 @@ export function DashboardContent({
   const hydrated = useHydrated()
 
   return (
-    <div className="min-w-0 flex-1 bg-background">
-      <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b bg-background px-4">
+    <div
+      className={cn(
+        'min-w-0 flex-1 bg-background',
+        edgeToEdge && 'flex min-h-dvh flex-col lg:h-dvh',
+      )}
+    >
+      <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center gap-2 border-b bg-background px-4">
         <SidebarTrigger
           className="-ml-1 shrink-0"
           disabled={!hydrated}
@@ -64,8 +71,10 @@ export function DashboardContent({
       <div
         id={id}
         className={cn(
-          'mx-auto space-y-6 px-4 py-6 sm:px-6 lg:px-8 md:py-8',
-          !fullWidth && 'max-w-7xl',
+          edgeToEdge
+            ? 'flex min-h-0 flex-1 flex-col'
+            : 'mx-auto space-y-6 px-4 py-6 sm:px-6 lg:px-8 md:py-8',
+          !fullWidth && !edgeToEdge && 'max-w-7xl',
         )}
       >
         {children}

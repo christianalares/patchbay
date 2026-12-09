@@ -1,11 +1,13 @@
-import { personalWorkspaceName, type SkillFile, skillRootFile } from '@patchbay/contracts'
+import { personalWorkspaceName, skillRootFile } from '@patchbay/contracts'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
-import { queryOptions } from '../../queries'
+import { type QueryOutput, queryOptions } from '../../queries'
+import { PageHeading } from '../dashboard/page-heading'
 import { LoadingRows, QueryError } from '../dashboard/query-state'
 import { Icon } from '../icon'
 import { PageMain } from '../page'
+import { Badge } from '../ui/badge'
 import { Button } from '../ui/button'
 import { SkillFileTree } from './skill-file-tree'
 
@@ -34,14 +36,16 @@ export function SkillsLibrary({ personalId, skillId }: { personalId: string; ski
   }
 
   const { skills, files } = library.data
+  const selectedSkill = skills.find((skill) => skill.skillId === skillId)
   const file = files?.find(({ path }) => path === filePath)
   return (
-    <main className="-mx-4 -my-6 grid min-h-[calc(100dvh-3.5rem)] sm:-mx-6 md:-my-8 lg:-mx-8 lg:h-[calc(100dvh-3.5rem)] lg:grid-cols-[17rem_minmax(0,1fr)]">
+    <main className="grid min-h-0 flex-1 lg:grid-cols-[17rem_minmax(0,1fr)]">
+      {!selectedSkill && <h1 className="sr-only">Skills</h1>}
       <nav
         aria-label="Skill library"
         className="min-h-0 min-w-0 border-b bg-muted/40 lg:overflow-y-auto lg:border-r lg:border-b-0"
       >
-        <h1 className="border-b px-4 py-4 text-sm font-semibold">{personalWorkspaceName}</h1>
+        <h2 className="border-b px-4 py-4 text-sm font-semibold">{personalWorkspaceName}</h2>
         <ul className="space-y-1 p-3">
           {skills.map((skill) => {
             const active = skill.skillId === skillId
@@ -78,8 +82,17 @@ export function SkillsLibrary({ personalId, skillId }: { personalId: string; ski
           })}
         </ul>
       </nav>
-      <div className="min-h-0 min-w-0 bg-card lg:overflow-y-auto">
-        {file && <SkillFileViewer file={file} />}
+      <div className="flex min-h-0 min-w-0 flex-col bg-card">
+        {selectedSkill && (
+          <div className="shrink-0 border-b bg-background px-4 py-4 sm:px-6 sm:py-5">
+            <PageHeading
+              title={selectedSkill.name}
+              description={selectedSkill.description}
+              badge={<Badge variant="secondary">Enabled</Badge>}
+            />
+          </div>
+        )}
+        {file && <SkillFileViewer key={file.path} file={file} />}
         {skills.length === 0 && (
           <p className="p-5 text-sm text-muted-foreground">
             No skills yet. Ask your agent to create a skill in Patchbay.
@@ -90,12 +103,17 @@ export function SkillsLibrary({ personalId, skillId }: { personalId: string; ski
   )
 }
 
-function SkillFileViewer({ file }: { file: SkillFile & { size: number } }) {
+type LibraryFile = NonNullable<QueryOutput['skills']['library']['files']>[number]
+
+function SkillFileViewer({ file }: { file: LibraryFile }) {
   const name = file.path.split('/').at(-1) ?? file.path
   const extension = name.lastIndexOf('.') > 0 ? name.split('.').at(-1)?.toUpperCase() : undefined
   return (
-    <section aria-label="Read-only file viewer" className="min-w-0">
-      <header className="border-b bg-muted/40 px-4 py-3 text-sm">
+    <section
+      aria-label="Read-only file viewer"
+      className="min-h-0 min-w-0 flex-1 lg:overflow-y-auto"
+    >
+      <header className="border-b bg-muted/40 px-4 py-3 text-sm lg:sticky lg:top-0 lg:bg-card">
         <h2 className="font-medium wrap-anywhere">{name}</h2>
       </header>
       {file.encoding === 'utf-8' ? (

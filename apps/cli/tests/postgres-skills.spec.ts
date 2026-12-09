@@ -5,7 +5,7 @@ import {
 } from '@patchbay/contracts'
 import type { Page } from '@playwright/test'
 import { openClientGrantAction } from './client-controls.js'
-import { friend } from './github-fixture.js'
+import { friend, operator } from './github-fixture.js'
 import { expect } from './installation.js'
 import {
   assertToolDenied,
@@ -62,12 +62,22 @@ test('PostgreSQL Personal Skills save and read a complete bundle through OAuth',
     const studio = await createGrantStudio(page)
     const shared = await app.connect(page, studio, 'Shared Notes', 'shared-skill-fixture')
     await app.probe(page, shared)
+    await page.goto(`${url}${studio}/connections/${shared.connectionId}/access`)
+    const memberGrant = page
+      .getByRole('table', { name: 'Member Connection Grants' })
+      .getByRole('row')
+      .filter({ hasText: operator.email })
+    await memberGrant.getByRole('button', { name: 'Edit grant' }).click()
+    await page.getByRole('radio', { name: 'All tools', exact: true }).check()
+    await page.getByRole('button', { name: 'Save grant' }).click()
+    await expect(memberGrant).toContainText('All tools')
+
     const tokens = await delegate(page, client, resource, false, () =>
       selectConsentTool(page, 'Shared Notes', 'search'),
     )
     const mcp = await connectMcp(resource, tokens.access_token)
     try {
-      const access = await openSkillsAccess(page, clientName)
+      const access = await openSkillsAccess(page, url, clientName)
       const clientUrl = page.url()
       await expect(access).toContainText('No access')
       expect(await discoverSkillTools(mcp)).toEqual([])
@@ -117,7 +127,12 @@ test('PostgreSQL Personal Skills save and read a complete bundle through OAuth',
       const root = tree.getByRole('link', { name: 'memories-fixture' })
       const viewer = page.getByRole('region', { name: 'Read-only file viewer' })
       await expect(root).toHaveAttribute('aria-current', 'page')
+      await expect(page.getByRole('heading', { name: 'memories-fixture' })).toBeVisible()
+      await expect(page.getByText('Save a fixture note.', { exact: true })).toBeVisible()
       await expect(viewer.getByRole('heading', { name: 'SKILL.md' })).toBeVisible()
+      const treeBox = await tree.boundingBox()
+      const viewerBox = await viewer.boundingBox()
+      expect(viewerBox?.x).toBeGreaterThan(treeBox?.x ?? 0)
       expect(await viewer.locator('code').textContent()).toBe(skillFiles[0]?.content)
       await tree.getByRole('button', { name: 'openai.yaml' }).click()
       await expect(viewer.getByRole('heading', { name: 'openai.yaml' })).toBeVisible()
@@ -144,6 +159,15 @@ test('PostgreSQL Personal Skills save and read a complete bundle through OAuth',
           callSkillTool(mcp, create, { files: [...skillFiles, file] }),
         ).rejects.toMatchObject(mcpError('INPUT_INVALID'))
       }
+      await expect(
+        callSkillTool(mcp, create, {
+          files: [
+            ...skillFiles,
+            { path: 'Straße/first', encoding: 'utf-8', content: 'first' },
+            { path: 'Straẞe/second', encoding: 'utf-8', content: 'second' },
+          ],
+        }),
+      ).rejects.toMatchObject(mcpError('INPUT_INVALID'))
       for (const invalid of ['name: duplicate', 'metadata: *alias', 'metadata: !custom value']) {
         const content = skillFiles[0]?.content.replace('\n---\n', `\n${invalid}\n---\n`)
         await expect(
@@ -189,6 +213,9 @@ test('PostgreSQL Personal Skills save and read a complete bundle through OAuth',
       await expect(
         callSkillTool(mcp, list, { limit: 1, cursor: `${first.nextCursor}.extra` }),
       ).rejects.toMatchObject(mcpError('SKILL_CATALOG_CHANGED'))
+      await expect(callSkillTool(mcp, list, { cursor: 'x'.repeat(4097) })).rejects.toMatchObject(
+        mcpError('SKILL_CATALOG_CHANGED'),
+      )
       await expect(
         callSkillTool(mcp, list, { limit: 2, cursor: first.nextCursor }),
       ).rejects.toMatchObject(mcpError('SKILL_CATALOG_CHANGED'))
@@ -257,7 +284,7 @@ test('PostgreSQL Personal Skills save and read a complete bundle through OAuth',
         const otherTokens = await delegate(other, otherClient, resource, true)
         const otherMcp = await connectMcp(resource, otherTokens.access_token)
         try {
-          await openSkillsAccess(other, 'Other Skills Client')
+          await openSkillsAccess(other, url, 'Other Skills Client')
           await changeSkillsAccess(other, 'Write')
           const otherGet = await describeSkillTool(otherMcp, 'skills.get')
           await expect(callSkillTool(otherMcp, otherGet, pinned)).rejects.toMatchObject(

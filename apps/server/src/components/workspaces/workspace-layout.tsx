@@ -26,6 +26,7 @@ import {
 declare module '@tanstack/react-router' {
   interface StaticDataRouteOption {
     workspaceFullWidth?: boolean
+    workspaceEdgeToEdge?: boolean
   }
 }
 
@@ -42,6 +43,9 @@ export function WorkspaceLayout({ profile }: { profile: Profile }) {
   const fullWidth = useMatches({
     select: (matches) => matches.some(({ staticData }) => staticData.workspaceFullWidth),
   })
+  const edgeToEdge = useMatches({
+    select: (matches) => matches.some(({ staticData }) => staticData.workspaceEdgeToEdge),
+  })
 
   return (
     <SidebarProvider>
@@ -52,7 +56,7 @@ export function WorkspaceLayout({ profile }: { profile: Profile }) {
         Skip to content
       </a>
       <WorkspaceSidebar profile={profile} />
-      <DashboardContent id="workspace-content" fullWidth={fullWidth}>
+      <DashboardContent id="workspace-content" fullWidth={fullWidth} edgeToEdge={edgeToEdge}>
         <Outlet />
       </DashboardContent>
     </SidebarProvider>

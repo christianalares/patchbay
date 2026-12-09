@@ -19,8 +19,8 @@ export const skillFiles = [
   },
 ]
 
-export async function openSkillsAccess(page: Page, clientName: string) {
-  await page.goto(new URL('/clients', page.url()).href)
+export async function openSkillsAccess(page: Page, dashboardOrigin: string, clientName: string) {
+  await page.goto(`${dashboardOrigin}/clients`)
   await openClientAction(page, clientName, 'Edit')
   const access = page.getByRole('combobox', { name: 'Skills access' })
   await expect(access).toBeVisible()
@@ -31,6 +31,9 @@ export async function changeSkillsAccess(page: Page, value: 'Read' | 'Write' | '
   const access = page.getByRole('combobox', { name: 'Skills access' })
   await access.click()
   await page.getByRole('option', { name: value, exact: true }).click()
+  await page.getByRole('button', { name: 'Save access' }).click()
+  await expect(access).toBeEnabled()
+  await expect(page.getByRole('button', { name: 'Save access' })).toBeDisabled()
   await expect(access).toContainText(value)
 }
 

@@ -168,9 +168,10 @@ export function setClientSkillAccess() {
 
       return unwrapRequestResult(result)
     },
-    onSuccess: (_data, { personalId, authorizationId }, _result, context) =>
-      context.client.invalidateQueries(
+    onSuccess: (_data, { personalId, authorizationId }, _result, context) => {
+      return context.client.invalidateQueries(
         queryOptions.consumer.clientGrantEditor({ personalId, authorizationId }),
-      ),
+      )
+    },
   })
 }

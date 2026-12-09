@@ -127,6 +127,7 @@ async function browseWorkspaceLibrary(installation: Installation, page: Page, po
     await expect(navigation.getByRole('link')).toHaveText([
       'Workspaces',
       'Connections',
+      ...(postgres ? ['Skills'] : []),
       'Clients',
       'Activity',
     ])
@@ -294,7 +295,9 @@ async function browseWorkspaceLibrary(installation: Installation, page: Page, po
     await expect(builtInTools).toBeVisible()
     await page.reload()
     await expect(builtInTools.getByRole('heading', { level: 2 })).toHaveText(
-      postgres ? ['connections.list'] : ['connections.list', 'skills.list', 'skills.get'],
+      postgres
+        ? ['connections.list', 'skills.list', 'skills.get', 'skills.create']
+        : ['connections.list', 'skills.list', 'skills.get'],
     )
     await expect(
       builtInTools.getByRole('table', { name: 'connections.list inputs' }),

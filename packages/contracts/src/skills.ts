@@ -55,7 +55,7 @@ const skillScopeFields = {
 export const skillListInputSchema = z.strictObject({
   status: z.literal('enabled').default('enabled'),
   limit: z.int().min(1).max(50).default(20),
-  cursor: z.string().max(4096).optional(),
+  cursor: z.string().optional().describe('Use nextCursor from the preceding page.'),
 })
 export const skillListOutputSchema = z.strictObject({
   ...skillScopeFields,

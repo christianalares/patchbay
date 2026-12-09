@@ -287,7 +287,7 @@ async function rehearseRestore(browser: Browser) {
     await expect(grant.getByText(grantMode, { exact: true })).toBeVisible()
     const old = await authorize(oldPage, 'Archived client')
     const oldMcp = await connect(old.tokens.access_token)
-    await openSkillsAccess(oldPage, 'Archived client')
+    await openSkillsAccess(oldPage, dashboard.origin, 'Archived client')
     await changeSkillsAccess(oldPage, 'Write')
     const skillCreate = await describeSkillTool(oldMcp, 'skills.create')
     const createdSkill = await callSkillTool(oldMcp, skillCreate, { files: skillFiles })
@@ -521,7 +521,11 @@ async function rehearseRestore(browser: Browser) {
 
     const fresh = await authorize(freshPage, 'Fresh PostgreSQL client')
     const freshMcp = await connect(fresh.tokens.access_token)
-    const freshSkillAccess = await openSkillsAccess(freshPage, 'Fresh PostgreSQL client')
+    const freshSkillAccess = await openSkillsAccess(
+      freshPage,
+      dashboard.origin,
+      'Fresh PostgreSQL client',
+    )
     await expect(freshSkillAccess).toContainText('No access')
     expect(await discoverSkillTools(freshMcp)).toEqual([])
     await assertToolDenied(freshMcp, archivedSkillGet)
