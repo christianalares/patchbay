@@ -72,7 +72,7 @@ jobs:
           - name: PostgreSQL MCP and recovery faults
             test: test:focused postgres-mcp.spec.ts postgres-offboarding.spec.ts postgres-restore-faults.spec.ts --grep PostgreSQL --workers=1
           - name: PostgreSQL Personal Skills
-            test: test:focused postgres-skills.spec.ts --workers=1
+            test: test:focused postgres-skills.spec.ts postgres-skill-revision.spec.ts --workers=1
           - name: Client consent and grants
             test: test:focused personal-client-grants.spec.ts shared-client-grants.spec.ts personal-mcp.spec.ts client-offboarding.spec.ts --grep 'PostgreSQL|Client consent|Client grant edits|Client offboarding|current member gains Shared tools' --grep-invert 'approves two complete' --workers=1
           - name: Client grant capacity
