@@ -3,7 +3,11 @@ import { skillGetOutputSchema, skillListOutputSchema } from '@patchbay/contracts
 import { prepareLocalSkillBundle } from '@patchbay/services'
 import { OperationError, tryCatch } from '@patchbay/utils'
 import { z } from 'zod'
-import { type SkillSourceEvidence, skillSyncSourceKey } from './skill-sync-evidence.js'
+import {
+  type SkillContribution,
+  type SkillSourceEvidence,
+  skillSyncSourceKey,
+} from './skill-sync-evidence.js'
 
 const availableSource = z.strictObject({
   sourceKey: skillSyncSourceKey,
@@ -91,8 +95,7 @@ async function pinnedSource({ sourceKey, pages, bundles }: z.infer<typeof availa
     throw badCatalog()
   }
 
-  const contributions = []
-  const contents = new Map<string, Map<string, Buffer>>()
+  const entriesWithContents: { evidence: SkillContribution; contents: Map<string, Buffer> }[] = []
   for (const entry of entries) {
     const bundle = bySkill.get(entry.skillId)
     if (
@@ -115,29 +118,34 @@ async function pinnedSource({ sourceKey, pages, bundles }: z.infer<typeof availa
     }
 
     const files = prepared.files.sort((left, right) => left.path.localeCompare(right.path, 'en'))
-    const bytes = new Map(files.map((file) => [file.path, Buffer.from(file.content, 'base64')]))
-    contents.set(entry.skillId, bytes)
-    contributions.push({
-      skillId: entry.skillId,
-      name: entry.name,
-      revision: entry.revision,
-      path: prepared.installedName,
-      files: Array.from(bytes, ([path, content]) => ({
-        path,
-        sha256: createHash('sha256').update(content).digest('hex'),
-      })),
+    const contents = new Map(files.map((file) => [file.path, Buffer.from(file.content, 'base64')]))
+    entriesWithContents.push({
+      evidence: {
+        skillId: entry.skillId,
+        name: entry.name,
+        revision: entry.revision,
+        path: prepared.installedName,
+        files: Array.from(contents, ([path, content]) => ({
+          path,
+          sha256: createHash('sha256').update(content).digest('hex'),
+        })),
+      },
+      contents,
     })
   }
 
-  const evidence: SkillSourceEvidence = {
+  const binding: Omit<SkillSourceEvidence, 'entries'> = {
     sourceKey,
     installationId,
     scopeId,
     workspaceId,
     localSyncPrefix,
-    entries: contributions.sort((left, right) => left.skillId.localeCompare(right.skillId)),
   }
-  return { evidence, contents }
+  const verified = entriesWithContents.sort((left, right) =>
+    left.evidence.skillId.localeCompare(right.evidence.skillId),
+  )
+
+  return { binding, entries: verified }
 }
 
 export type VerifiedSkillSource = Awaited<ReturnType<typeof pinnedSource>>

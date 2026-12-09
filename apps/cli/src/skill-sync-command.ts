@@ -34,6 +34,7 @@ async function parseJson<T>(text: string, schema: z.ZodType<T>, message: string)
   if (error) {
     throw new OperationError('SKILL_SYNC_FILE_INVALID', message)
   }
+
   return parsed
 }
 
@@ -49,8 +50,10 @@ async function configuredDirectory(
         'Pass an absolute user-level Skills directory.',
       )
     }
+
     return ensureDirectory(resolve(explicit))
   }
+
   if (saved) {
     const canonical = await ensureDirectory(saved.directory)
     if (canonical !== saved.directory) {
@@ -59,8 +62,10 @@ async function configuredDirectory(
         'The configured Skills directory no longer matches its saved path.',
       )
     }
+
     return canonical
   }
+
   const agents = await ensureDirectory(join(home, '.agents'))
   return ensureDirectory(join(agents, 'skills'))
 }
@@ -85,6 +90,7 @@ async function skillSyncConfiguration() {
     text === undefined
       ? undefined
       : await parseJson(text, settingsSchema, 'The authored Skills settings are invalid.')
+
   return {
     home,
     saved,
@@ -106,19 +112,20 @@ export async function skillSyncCommand([command, ...args]: string[]) {
     return
   }
 
-  const [error, parsed] = await tryCatch(() =>
-    parseArgs({
+  const [error, parsed] = await tryCatch(() => {
+    return parseArgs({
       args,
       options: {
         from: { type: 'string' },
         directory: { type: 'string' },
         'remove-source': { type: 'string', multiple: true },
       },
-    }),
-  )
+    })
+  })
   if (error || command !== 'sync' || !parsed.values.from || parsed.values.directory === '') {
     throw new OperationError('COMMAND_INVALID', `Use ${usage}.`)
   }
+
   const { values } = parsed
   if (values['remove-source']?.length) {
     throw new OperationError(
@@ -131,6 +138,7 @@ export async function skillSyncCommand([command, ...args]: string[]) {
   if (text === undefined) {
     throw new OperationError('SKILL_SYNC_INPUT_INVALID', 'The Skills sync input file is missing.')
   }
+
   const raw = await parseJson(text, z.unknown(), 'The Skills sync input file is invalid JSON.')
   const input = await verifySkillSyncInput(raw)
   const unavailable = [...input.unavailable]
@@ -139,6 +147,7 @@ export async function skillSyncCommand([command, ...args]: string[]) {
       `${JSON.stringify({ installed: [], unchanged: [], conflicts: [], unavailable })}\n`,
     )
     process.exitCode = Number(unavailable.length > 0)
+
     return
   }
 
@@ -160,6 +169,7 @@ export async function skillSyncCommand([command, ...args]: string[]) {
         'The Skills manifest belongs to another destination.',
       )
     }
+
     const plan = await planInitialSkillSync(directory, before, input.sources)
     if (plan.accepted) {
       await publishSkillSync({
@@ -169,11 +179,17 @@ export async function skillSyncCommand([command, ...args]: string[]) {
         installs: plan.installs,
         assertRoot,
       })
-      await configuration.save(
-        directory,
-        plan.after.sources.map(({ sourceKey }) => sourceKey),
-      )
+
+      const savedKeys =
+        configuration.saved?.directory === directory ? configuration.saved.sources : []
+      const selectedKeys = new Set([
+        ...savedKeys,
+        ...plan.after.sources.map(({ sourceKey }) => sourceKey),
+        ...unavailable.map(({ sourceKey }) => sourceKey),
+      ])
+      await configuration.save(directory, [...selectedKeys].sort())
     }
+
     return plan
   })
 

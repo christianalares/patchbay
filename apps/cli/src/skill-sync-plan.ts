@@ -21,7 +21,7 @@ function mergeSources(saved: SkillSourceEvidence[], incoming: VerifiedSkillSourc
   const accepted: VerifiedSkillSource[] = []
   const unavailable: { sourceKey: string; reason: string }[] = []
   for (const source of incoming) {
-    const { evidence } = source
+    const evidence = { ...source.binding, entries: source.entries.map((entry) => entry.evidence) }
     const previous = selected.get(evidence.sourceKey)
     if (previous && sourceBinding(previous) !== sourceBinding(evidence)) {
       unavailable.push({
@@ -36,15 +36,17 @@ function mergeSources(saved: SkillSourceEvidence[], incoming: VerifiedSkillSourc
   return { selected: [...selected.values()], accepted, unavailable }
 }
 
-function catalogClaims(sources: SkillSourceEvidence[]) {
+function catalogClaims(sources: SkillSourceEvidence[], available: Set<string>) {
   const evidenceByIdentity = new Map<string, Set<string>>()
   const identitiesByPath = new Map<string, Set<string>>()
-  for (const { installationId, entries } of sources) {
+  for (const { installationId, sourceKey, entries } of sources) {
     for (const entry of entries) {
       const identity = installedIdentity(installationId, entry.skillId)
-      const evidence = evidenceByIdentity.get(identity) ?? new Set()
-      evidence.add(JSON.stringify(entry))
-      evidenceByIdentity.set(identity, evidence)
+      if (available.has(sourceKey)) {
+        const evidence = evidenceByIdentity.get(identity) ?? new Set()
+        evidence.add(JSON.stringify(entry))
+        evidenceByIdentity.set(identity, evidence)
+      }
       if (entry.path) {
         const owners = identitiesByPath.get(entry.path) ?? new Set()
         owners.add(identity)
@@ -74,7 +76,8 @@ async function evaluateCandidate(
   }
 
   if (previous) {
-    if (!(await installedFilesMatch(previous))) {
+    const matches = await installedFilesMatch(previous)
+    if (!matches) {
       return { reason: 'The managed skill has local changes or is missing.' }
     }
     if (
@@ -99,7 +102,8 @@ export async function planInitialSkillSync(
   incoming: VerifiedSkillSource[],
 ) {
   const sources = mergeSources(before?.sources ?? [], incoming)
-  const claims = catalogClaims(sources.selected)
+  const availableKeys = new Set(sources.accepted.map(({ binding }) => binding.sourceKey))
+  const claims = catalogClaims(sources.selected, availableKeys)
   const installed = new Map(
     (before?.installed ?? []).map((skill) => [
       installedIdentity(skill.installationId, skill.skillId),
@@ -111,11 +115,10 @@ export async function planInitialSkillSync(
   const unchanged: InstalledSkill[] = []
   const conflicts: Conflict[] = []
   for (const source of sources.accepted) {
-    const { installationId, entries } = source.evidence
-    for (const entry of entries) {
+    const { installationId } = source.binding
+    for (const { evidence: entry, contents } of source.entries) {
       const identity = installedIdentity(installationId, entry.skillId)
-      const contents = source.contents.get(entry.skillId)
-      if (seen.has(identity) || !contents) {
+      if (seen.has(identity)) {
         continue
       }
       seen.add(identity)

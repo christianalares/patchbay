@@ -35,12 +35,9 @@ const source = z.strictObject({
   scopeId: z.string().min(1),
   workspaceId: z.uuid(),
   localSyncPrefix: skillLocalSyncPrefixSchema,
-  entries: z
-    .array(contribution)
-    .refine(
-      (entries) =>
-        new Set(entries.map(({ skillId }) => skillId.toLowerCase())).size === entries.length,
-    ),
+  entries: z.array(contribution).refine((entries) => {
+    return new Set(entries.map(({ skillId }) => skillId.toLowerCase())).size === entries.length
+  }),
 })
 const installed = contribution.omit({ name: true }).extend({
   installationId: z.uuid(),
@@ -52,11 +49,9 @@ export const skillSyncJournalName = '.patchbay-skills-pending.json'
 export const skillSyncManifestSchema = z.strictObject({
   version: z.literal(1),
   directory: z.string(),
-  sources: z
-    .array(source)
-    .refine(
-      (sources) => new Set(sources.map(({ sourceKey }) => sourceKey)).size === sources.length,
-    ),
+  sources: z.array(source).refine((sources) => {
+    return new Set(sources.map(({ sourceKey }) => sourceKey)).size === sources.length
+  }),
   installed: z.array(installed).refine((skills) => {
     const identities = new Set(
       skills.map(({ installationId, skillId }) => installedIdentity(installationId, skillId)),

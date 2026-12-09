@@ -70,7 +70,14 @@ function skillTool(
 const listTool = skillTool(
   '4a5578ac-f045-4fc6-84f4-d41ce5ec93d5',
   'skills.list',
-  'List Enabled skills in your Personal Workspace by default. Write access permits an explicit Disabled list with status: "disabled". Follow nextCursor until complete is true. Use skills.get with the listed skillId, revision and status to read its files. When the User asks for local sync, use the Enabled catalog and write a private temporary JSON file with version: 1 and sources. For each configured MCP entry, include sourceKey, ordered pages of { requestCursor, result } (starting with null), and bundles containing the exact skills.get results. Run patchbay skills sync --from FILE and remove the temporary file afterward. Codex uses ~/.agents/skills by default. For another Client, confirm its absolute Skills directory with the User and pass --directory PATH. Relist and fetch fresh pinned bundles if the catalog changes.',
+  'List Enabled skills in your Personal Workspace by default. Write access permits an explicit Disabled list with status: "disabled". ' +
+    'Follow nextCursor until complete is true. Use skills.get with the listed skillId, revision and status to read its files. ' +
+    'When the User asks for local sync, fetch the Enabled catalog and write a JSON file in a private temporary directory with version: 1 and sources. ' +
+    'Each selected Patchbay MCP entry supplies a stable sourceKey that identifies this Client setup and entry, ordered pages of { requestCursor, result }, and bundles. ' +
+    'Use the exact structured results from skills.list as result and from skills.get as bundles. The first requestCursor is null. ' +
+    'For an unavailable entry provide sourceKey and unavailable: true. ' +
+    'Run patchbay skills sync --from FILE and remove the temporary input afterward. Codex uses ~/.agents/skills on first use. ' +
+    'For another Client, confirm its absolute Skills directory with the User and pass --directory PATH. Relist and fetch fresh pinned bundles if the catalog changes.',
   skillListInputSchema,
   skillListOutputSchema,
   'read-only',

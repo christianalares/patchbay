@@ -7,12 +7,13 @@ import { mutationOptions } from '../../mutations'
 import { type QueryOutput, queryOptions } from '../../queries'
 import { PageHeading } from '../dashboard/page-heading'
 import { LoadingRows, QueryError } from '../dashboard/query-state'
+import { SkillLocalSyncPrefixForm } from '../forms/skill-local-sync-prefix-form'
 import { Icon } from '../icon'
 import { PageMain } from '../page'
 import { Badge } from '../ui/badge'
 import { buttonVariants } from '../ui/button'
 import { SkillFileTree } from './skill-file-tree'
-import { SkillLocalSyncBadge, SkillLocalSyncName, SkillLocalSyncSettings } from './skill-local-sync'
+import { SkillLocalSyncBadge, SkillLocalSyncName } from './skill-local-sync'
 import {
   SkillEnabledSwitch,
   SkillRowStatusAction,
@@ -77,7 +78,7 @@ export function SkillsLibrary({
           <h2 className="text-sm font-semibold">{personalWorkspaceName}</h2>
           <SkillStatusFilter status={library.data.status} />
         </div>
-        <SkillLocalSyncSettings personalId={personalId} prefix={localSyncPrefix} />
+        <SkillLocalSyncPrefixForm personalId={personalId} prefix={localSyncPrefix} />
         <ul className="space-y-1 p-3">
           {skills.map((skill) => {
             const active = skill.skillId === skillId

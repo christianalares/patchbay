@@ -42,6 +42,15 @@ const utilityFiles = [
   { path: 'scripts/data.sh', encoding: 'base64', content: utilityBytes.toString('base64') },
 ]
 
+function modifiedTimes(paths: string[]) {
+  return Promise.all(
+    paths.map(async (path) => {
+      const info = await stat(path)
+      return info.mtimeMs
+    }),
+  )
+}
+
 test('a Read Client installs a complete Skills catalog into its local directory', async ({
   page,
   installation,
@@ -64,7 +73,8 @@ test('a Read Client installs a complete Skills catalog into its local directory'
       const createdUtility = await callSkillTool(mcp, create, { files: utilityFiles })
       const utility = skillCreateOutputSchema.parse(createdUtility)
       await changeSkillsAccess(page, 'Read')
-      expect((await discoverSkillTools(mcp)).map(({ toolName }) => toolName).sort()).toEqual([
+      const readTools = await discoverSkillTools(mcp)
+      expect(readTools.map(({ toolName }) => toolName).sort()).toEqual([
         'skills.get',
         'skills.list',
       ])
@@ -147,10 +157,12 @@ test('a Read Client installs a complete Skills catalog into its local directory'
       const handwritten = join(memoriesPath, 'SKILL.md')
       await writeFile(handwritten, 'Handwritten local skill\n')
       await symlink(outside, utilityPath, 'dir')
-      const occupied = await sync()
+      const unreachable = { sourceKey: 'codex:other-patchbay', unavailable: true }
+      const occupied = await sync([source, unreachable])
       expect(occupied.code, occupied.stderr).toBe(1)
       expect(JSON.parse(occupied.stdout)).toMatchObject({
         installed: [],
+        unavailable: [{ sourceKey: unreachable.sourceKey }],
         conflicts: expect.arrayContaining([
           {
             skillId: skill.skillId,
@@ -164,9 +176,12 @@ test('a Read Client installs a complete Skills catalog into its local directory'
           },
         ]),
       })
-      expect(await readFile(handwritten, 'utf8')).toBe('Handwritten local skill\n')
-      expect((await lstat(utilityPath)).isSymbolicLink()).toBe(true)
-      expect(await readdir(outside)).toEqual([])
+      const handwrittenContents = await readFile(handwritten, 'utf8')
+      const outsideBefore = await readdir(outside)
+      const occupiedUtility = await lstat(utilityPath)
+      expect(handwrittenContents).toBe('Handwritten local skill\n')
+      expect(occupiedUtility.isSymbolicLink()).toBe(true)
+      expect(outsideBefore).toEqual([])
       await rm(memoriesPath, { recursive: true })
       await unlink(utilityPath)
 
@@ -208,8 +223,10 @@ test('a Read Client installs a complete Skills catalog into its local directory'
         const hashes = []
         for (const [file, bytes] of files) {
           const target = join(directory, path, file)
-          expect(await readFile(target)).toEqual(bytes)
-          expect((await stat(target)).mode & 0o111).toBe(0)
+          const contents = await readFile(target)
+          const info = await stat(target)
+          expect(contents).toEqual(bytes)
+          expect(info.mode & 0o111).toBe(0)
           installedFiles.push(target)
           hashes.push({ path: file, sha256: createHash('sha256').update(bytes).digest('hex') })
         }
@@ -236,20 +253,20 @@ test('a Read Client installs a complete Skills catalog into its local directory'
           },
         ],
       })
-      expect(JSON.parse(await readFile(settingsPath, 'utf8'))).toEqual({
+      const settings = await readFile(settingsPath, 'utf8')
+      expect(JSON.parse(settings)).toEqual({
         version: 1,
         directory,
-        sources: [source.sourceKey],
+        sources: [unreachable.sourceKey, source.sourceKey],
       })
-      expect((await readdir(directory)).sort()).toEqual([
+      const installedNames = await readdir(directory)
+      expect(installedNames.sort()).toEqual([
         '.patchbay-skills.json',
         'pb-memories-fixture',
         'pb-utility-fixture',
       ])
 
-      const timestamps = await Promise.all(
-        installedFiles.map(async (path) => (await stat(path)).mtimeMs),
-      )
+      const timestamps = await modifiedTimes(installedFiles)
       const repeated = await sync([source], false)
       expect(repeated.code, repeated.stderr || repeated.stdout).toBe(0)
       expect(JSON.parse(repeated.stdout)).toMatchObject({
@@ -259,13 +276,15 @@ test('a Read Client installs a complete Skills catalog into its local directory'
 
       const changed = bundles.map((bundle) => ({ ...bundle, revision: bundle.revision + 1 }))
       const crossedScope = bundles.map((bundle) => ({ ...bundle, scopeId: 'another-scope' }))
-      const unsafe = bundles.map((bundle) => ({
-        ...bundle,
-        files: [
-          ...bundle.files,
-          { path: '../outside-skills/injected.txt', content: 'unsafe path', encoding: 'utf-8' },
-        ],
-      }))
+      const unsafe = bundles.map((bundle) => {
+        return {
+          ...bundle,
+          files: [
+            ...bundle.files,
+            { path: '../outside-skills/injected.txt', content: 'unsafe path', encoding: 'utf-8' },
+          ],
+        }
+      })
       for (const bad of [
         { ...source, pages: source.pages.slice(0, 1) },
         {
@@ -287,11 +306,12 @@ test('a Read Client installs a complete Skills catalog into its local directory'
           unavailable: [{ sourceKey: source.sourceKey }],
         })
       }
-      expect(await readFile(manifestPath, 'utf8')).toBe(manifest)
-      expect(
-        await Promise.all(installedFiles.map(async (path) => (await stat(path)).mtimeMs)),
-      ).toEqual(timestamps)
-      expect(await readdir(outside)).toEqual([])
+      const finalManifest = await readFile(manifestPath, 'utf8')
+      const finalTimestamps = await modifiedTimes(installedFiles)
+      const outsideAfter = await readdir(outside)
+      expect(finalManifest).toBe(manifest)
+      expect(finalTimestamps).toEqual(timestamps)
+      expect(outsideAfter).toEqual([])
     } finally {
       await mcp.close()
     }

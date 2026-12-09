@@ -11,6 +11,7 @@ export async function readSkillLocalSyncPrefix(db: NodePgDatabase, personalId: s
     .select({ prefix: workspace.skillLocalSyncPrefix })
     .from(workspace)
     .where(eq(workspace.id, personalId))
+
   return record?.prefix ?? null
 }
 
@@ -34,12 +35,14 @@ export function setSkillLocalSyncPrefix(
       .set({ skillLocalSyncPrefix: prefix })
       .where(and(eq(workspace.id, personalId), eq(workspace.personalOwnerId, authority.userId)))
       .returning({ prefix: workspace.skillLocalSyncPrefix })
+
     if (!saved) {
       throw new OperationError(
         'UNAUTHORIZED',
         'Only the Personal Workspace owner can change the Local sync prefix.',
       )
     }
+
     return saved
   })
 }

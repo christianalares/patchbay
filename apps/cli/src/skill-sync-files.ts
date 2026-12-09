@@ -1,6 +1,6 @@
 import { isUtf8 } from 'node:buffer'
 import { createHash } from 'node:crypto'
-import { constants, type Stats } from 'node:fs'
+import { constants, linkSync, lstatSync, mkdirSync, realpathSync, type Stats } from 'node:fs'
 import {
   link,
   lstat,
@@ -14,7 +14,8 @@ import {
   rmdir,
   unlink,
 } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
+import { skillRootFile } from '@patchbay/contracts'
 import { OperationError, tryCatch } from '@patchbay/utils'
 import {
   type InstalledSkill,
@@ -37,20 +38,24 @@ export async function inspectPath(path: string) {
   if (error && !hasCode(error, 'ENOENT')) {
     throw error
   }
+
   return info
 }
 
-export async function ensureDirectory(path: string, mode = 0o700) {
-  const [error] = await tryCatch(() => mkdir(path, { mode }))
+export async function ensureDirectory(path: string) {
+  const [error] = await tryCatch(() => mkdir(path, { mode: 0o700 }))
   if (error && !hasCode(error, 'EEXIST')) {
     throw error
   }
-  if (!(await lstat(path)).isDirectory()) {
+
+  const info = await lstat(path)
+  if (!info.isDirectory()) {
     throw new OperationError(
       'SKILL_SYNC_DIRECTORY_INVALID',
       'Choose a writable Skills directory without a symbolic link at its root.',
     )
   }
+
   return realpath(path)
 }
 
@@ -75,11 +80,13 @@ export async function readSkillSyncFile(path: string) {
     }
     throw error
   }
+
   try {
     const bytes = await file.readFile()
     if (!isUtf8(bytes)) {
       throw new OperationError('SKILL_SYNC_FILE_INVALID', 'Expected a UTF-8 Skills sync file.')
     }
+
     return bytes.toString('utf8')
   } finally {
     await file.close()
@@ -119,11 +126,9 @@ export async function withSkillSyncLock<T>(
   const root = await lstat(directory)
   const assertRoot = async () => {
     const current = await inspectPath(directory)
-    if (
-      !sameDirectory(root, current) ||
-      !sameDirectory(root, await lstat('.')) ||
-      (await realpath(directory)) !== directory
-    ) {
+    const pinned = await lstat('.')
+    const canonical = await realpath(directory)
+    if (!sameDirectory(root, current) || !sameDirectory(root, pinned) || canonical !== directory) {
       throw new OperationError(
         'SKILL_SYNC_DIRECTORY_CHANGED',
         'The selected Skills directory changed during sync.',
@@ -137,13 +142,13 @@ export async function withSkillSyncLock<T>(
   process.chdir(directory)
   try {
     await assertRoot()
-    return await lockSkillDirectory(() => run(assertRoot))
+    return await lockSkillDirectory(root, () => run(assertRoot))
   } finally {
     process.chdir(callerDirectory)
   }
 }
 
-async function lockSkillDirectory<T>(run: () => Promise<T>) {
+async function lockSkillDirectory<T>(root: Stats, run: () => Promise<T>) {
   const lockPath = '.patchbay-skills.lock'
   const [error] = await tryCatch(() => mkdir(lockPath, { mode: 0o700 }))
   if (error) {
@@ -166,8 +171,12 @@ async function lockSkillDirectory<T>(run: () => Promise<T>) {
     }
     return await run()
   } finally {
-    if (sameDirectory(lock, await inspectPath(lockPath))) {
-      await rmdir(lockPath)
+    const pinned = await lstat('.')
+    if (sameDirectory(root, pinned)) {
+      const currentLock = await inspectPath(lockPath)
+      if (sameDirectory(lock, currentLock)) {
+        await rmdir(lockPath)
+      }
     }
   }
 }
@@ -187,6 +196,7 @@ function expectedDirectories(paths: string[]) {
 export async function installedFilesMatch(evidence: InstalledSkill) {
   const files = new Map(evidence.files.map(({ path, sha256 }) => [path, sha256]))
   const directories = expectedDirectories([...files.keys()])
+
   async function checkTree(relativeDirectory: string): Promise<boolean> {
     const path = join(evidence.path, relativeDirectory)
     const info = await inspectPath(path)
@@ -199,7 +209,8 @@ export async function installedFilesMatch(evidence: InstalledSkill) {
       const relativePath =
         relativeDirectory === '.' ? entry.name : `${relativeDirectory}/${entry.name}`
       if (entry.isDirectory()) {
-        if (!(await checkTree(relativePath))) {
+        const matches = await checkTree(relativePath)
+        if (!matches) {
           return false
         }
         continue
@@ -209,6 +220,7 @@ export async function installedFilesMatch(evidence: InstalledSkill) {
       if (!entry.isFile() || !expected) {
         return false
       }
+
       const file = await openRegularFile(join(path, entry.name))
       try {
         const hash = createHash('sha256')
@@ -218,16 +230,27 @@ export async function installedFilesMatch(evidence: InstalledSkill) {
         if (hash.digest('hex') !== expected) {
           return false
         }
+
         files.delete(relativePath)
       } finally {
         await file.close()
       }
     }
+
     return true
   }
 
   const [error, matches] = await tryCatch(() => checkTree('.'))
-  return !error && matches && directories.size === 0 && files.size === 0
+  if (error) {
+    if (
+      ['ENOENT', 'ENOTDIR', 'ELOOP', 'SKILL_SYNC_FILE_INVALID'].some((code) => hasCode(error, code))
+    ) {
+      return false
+    }
+    throw error
+  }
+
+  return matches && directories.size === 0 && files.size === 0
 }
 
 async function stageSkill(stage: string, { evidence, contents }: SkillInstallation) {
@@ -243,9 +266,72 @@ async function stageSkill(stage: string, { evidence, contents }: SkillInstallati
   }
 }
 
-async function publishNewSkill(stage: string, path: string, assertRoot: () => Promise<void>) {
-  await assertRoot()
-  const [error] = await tryCatch(() => mkdir(path, { mode: 0o700 }))
+function inClaimedDirectory<T>(parent: string, expected: Stats | undefined, operation: () => T) {
+  const root = process.cwd()
+  const destination = join(root, parent)
+  process.chdir(destination)
+  try {
+    const pinned = lstatSync('.')
+    if (
+      !expected ||
+      !sameDirectory(expected, pinned) ||
+      realpathSync(destination) !== destination
+    ) {
+      throw new OperationError(
+        'SKILL_SYNC_PATH_CHANGED',
+        'A local Skills directory changed during publication.',
+      )
+    }
+
+    return operation()
+  } finally {
+    process.chdir(root)
+  }
+}
+
+async function publishNewSkill(
+  stage: string,
+  skill: InstalledSkill,
+  assertRoot: () => Promise<void>,
+) {
+  const { path } = skill
+  const [error] = await tryCatch(async () => {
+    await assertRoot()
+    await mkdir(path)
+    const root = await lstat(path)
+    const claimed = new Map([['.', root]])
+    const supportingPaths = skill.files
+      .map((file) => file.path)
+      .filter((file) => file !== skillRootFile)
+    const folders = [...expectedDirectories(supportingPaths)].sort()
+    for (const folder of folders) {
+      if (folder === '.') {
+        continue
+      }
+
+      await assertRoot()
+      const parent = dirname(folder)
+      const info = inClaimedDirectory(join(path, parent), claimed.get(parent), () => {
+        const name = basename(folder)
+        mkdirSync(name)
+        return lstatSync(name)
+      })
+      claimed.set(folder, info)
+    }
+
+    // Exclusive links preserve occupied paths. The loader can open the bundle once SKILL.md appears.
+    for (const file of [...supportingPaths, skillRootFile]) {
+      await assertRoot()
+      const parent = dirname(file)
+      const stagedFile = resolve(stage, path, file)
+      inClaimedDirectory(join(path, parent), claimed.get(parent), () => {
+        linkSync(stagedFile, basename(file))
+      })
+    }
+    for (const folder of folders) {
+      await syncDirectory(join(path, folder))
+    }
+  })
   if (error) {
     if (hasCode(error, 'EEXIST')) {
       throw new OperationError(
@@ -255,17 +341,16 @@ async function publishNewSkill(stage: string, path: string, assertRoot: () => Pr
     }
     throw error
   }
+}
 
-  // Claim the path exclusively before rename, which can replace an empty directory on Unix.
-  const reserved = await lstat(path)
-  await assertRoot()
-  if (!sameDirectory(reserved, await inspectPath(path))) {
+async function assertManifestUnchanged(beforeText: string | undefined) {
+  const current = await readSkillSyncFile(skillSyncManifestName)
+  if (current !== beforeText) {
     throw new OperationError(
-      'SKILL_SYNC_PATH_CHANGED',
-      `Local Skills path ${path} changed during sync.`,
+      'SKILL_SYNC_MANIFEST_CHANGED',
+      'The Skills manifest changed during sync.',
     )
   }
-  await rename(join(stage, path), path)
 }
 
 export async function publishSkillSync({
@@ -291,17 +376,12 @@ export async function publishSkillSync({
     for (const skill of installs) {
       await stageSkill(stage, skill)
     }
-    const manifest = skillSyncManifestName
+
     const stagedManifest = join(stage, 'manifest.json')
     const journal = skillSyncJournalName
     await writeStagedFile(stagedManifest, `${JSON.stringify(after, null, 2)}\n`, 0o600)
     await assertRoot()
-    if ((await readSkillSyncFile(manifest)) !== beforeText) {
-      throw new OperationError(
-        'SKILL_SYNC_MANIFEST_CHANGED',
-        'The Skills manifest changed during sync.',
-      )
-    }
+    await assertManifestUnchanged(beforeText)
 
     if (installs.length > 0) {
       const pending = {
@@ -319,11 +399,13 @@ export async function publishSkillSync({
       await link(stagedJournal, journal)
       await syncDirectory('.')
       for (const { evidence } of installs) {
-        await publishNewSkill(stage, evidence.path, assertRoot)
+        await publishNewSkill(stage, evidence, assertRoot)
       }
+
       await syncDirectory('.')
       for (const { evidence } of installs) {
-        if (!(await installedFilesMatch(evidence))) {
+        const matches = await installedFilesMatch(evidence)
+        if (!matches) {
           throw new OperationError(
             'SKILL_SYNC_PATH_CHANGED',
             `Local Skills path ${evidence.path} changed before ownership could be recorded.`,
@@ -333,17 +415,13 @@ export async function publishSkillSync({
     }
 
     await assertRoot()
-    if ((await readSkillSyncFile(manifest)) !== beforeText) {
-      throw new OperationError(
-        'SKILL_SYNC_MANIFEST_CHANGED',
-        'The Skills manifest changed during sync.',
-      )
-    }
+    await assertManifestUnchanged(beforeText)
     if (before) {
-      await rename(stagedManifest, manifest)
+      await rename(stagedManifest, skillSyncManifestName)
     } else {
-      await link(stagedManifest, manifest)
+      await link(stagedManifest, skillSyncManifestName)
     }
+
     await syncDirectory('.')
     if (installs.length > 0) {
       await unlink(journal)
@@ -360,6 +438,7 @@ export async function saveSkillSyncSettings(directory: string, path: string, con
   if (saved === contents) {
     return
   }
+
   const stage = await mkdtemp(join(directory, '.skills-settings-'))
   try {
     const file = join(stage, 'settings.json')
