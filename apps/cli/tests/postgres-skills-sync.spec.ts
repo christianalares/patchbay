@@ -312,6 +312,54 @@ test('a Read Client installs a complete Skills catalog into its local directory'
       expect(finalManifest).toBe(manifest)
       expect(finalTimestamps).toEqual(timestamps)
       expect(outsideAfter).toEqual([])
+
+      // Simulate a User writing a file just before the loader-facing file is published.
+      const competingWrite = join(privateDirectory, 'competing-write.mjs')
+      await writeFile(
+        competingWrite,
+        `
+import fs from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
+import { basename } from 'node:path'
+
+const publish = fs.linkSync
+fs.linkSync = (staged, path) => {
+  if (path === 'SKILL.md' && basename(process.cwd()) === 'pb-memories-fixture') {
+    fs.writeFileSync(path, 'Concurrent handwritten skill', { flag: 'wx' })
+  }
+  return publish(staged, path)
+}
+syncBuiltinESMExports()
+`,
+      )
+      const contested = join(installation.directory, 'contested-skills')
+      await writeFile(input, JSON.stringify({ version: 1, sources: [source] }), { mode: 0o600 })
+      const interrupted = await installation
+        .launch(['skills', 'sync', '--from', input, '--directory', contested], false, undefined, {
+          HOME: home,
+          NODE_OPTIONS: `--import ${competingWrite}`,
+        })
+        .result()
+      expect(interrupted.code, interrupted.stderr).toBe(1)
+      expect(interrupted.stderr).toContain('SKILL_SYNC_PATH_CHANGED')
+      await expect(readFile(join(contested, '.patchbay-skills.json'))).rejects.toMatchObject({
+        code: 'ENOENT',
+      })
+      const preserved = await readFile(join(contested, 'pb-memories-fixture', 'SKILL.md'), 'utf8')
+      const pending = await readFile(join(contested, '.patchbay-skills-pending.json'), 'utf8')
+      expect(preserved).toBe('Concurrent handwritten skill')
+      expect(JSON.parse(pending)).toMatchObject({
+        version: 1,
+        before: null,
+        after: { directory: contested, installed: expect.arrayContaining(expectedOwnership) },
+        paths: expect.arrayContaining(
+          expectedOwnership.map((evidence) => ({
+            path: evidence.path,
+            before: null,
+            after: expect.objectContaining(evidence),
+          })),
+        ),
+      })
     } finally {
       await mcp.close()
     }

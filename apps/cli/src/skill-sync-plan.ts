@@ -142,7 +142,9 @@ export async function planInitialSkillSync(
   const after = skillSyncManifestSchema.parse({
     version: 1,
     directory,
-    sources: sources.selected.sort((left, right) => left.sourceKey.localeCompare(right.sourceKey)),
+    sources: sources.selected.sort((left, right) =>
+      left.sourceKey.localeCompare(right.sourceKey, 'en'),
+    ),
     installed: [...installed.values()],
   })
   return {

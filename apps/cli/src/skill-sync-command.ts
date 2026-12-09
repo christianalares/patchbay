@@ -1,3 +1,4 @@
+import { realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
@@ -55,7 +56,15 @@ async function configuredDirectory(
   }
 
   if (saved) {
-    const canonical = await ensureDirectory(saved.directory)
+    const info = await inspectPath(saved.directory)
+    if (!info?.isDirectory()) {
+      throw new OperationError(
+        'SKILL_SYNC_DIRECTORY_CHANGED',
+        'The configured Skills directory is missing or has changed. Select a directory with --directory.',
+      )
+    }
+
+    const canonical = await realpath(saved.directory)
     if (canonical !== saved.directory) {
       throw new OperationError(
         'SKILL_SYNC_DIRECTORY_CHANGED',

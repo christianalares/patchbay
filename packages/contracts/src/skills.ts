@@ -85,7 +85,7 @@ export const skillGetInputSchema = skillRevisionSchema.extend({
 })
 export const skillGetOutputSchema = skillSummarySchema.extend({
   ...skillScopeFields,
-  files: z.array(skillFileSchema).min(1).max(skillBundleFileLimit),
+  files: skillBundleFilesSchema,
 })
 export const skillCreateInputSchema = z.strictObject({
   files: skillBundleFilesSchema,

@@ -50,7 +50,15 @@ For loopback HTTP OAuth development, use --dev-consumer-oauth.
   }
 
   if (command === 'skills') {
-    await skillSyncCommand(args)
+    const [error] = await tryCatch(() => skillSyncCommand(args))
+    if (error) {
+      throw isOperationError(error)
+        ? error
+        : new OperationError(
+            'SKILL_SYNC_FAILED',
+            'Patchbay could not read the Skills input or write to the selected directory.',
+          )
+    }
 
     return
   }
