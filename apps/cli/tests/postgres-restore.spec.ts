@@ -299,7 +299,7 @@ async function rehearseRestore(browser: Browser) {
     const originalBundle = skillGetOutputSchema.parse(originalSkillResult)
     expect(originalBundle).toMatchObject({ ...skill, files: skillFiles })
     await oldPage.goto(skill.dashboardUrl)
-    await oldPage.getByRole('textbox', { name: 'Local sync prefix' }).fill('pb')
+    await oldPage.getByRole('textbox', { name: 'Prefix', exact: true }).fill('pb')
     await oldPage.getByRole('button', { name: 'Save prefix' }).click()
     await expect(oldPage.getByText('pb-memories-fixture', { exact: true })).toBeVisible()
     await retainClientAuthorization(source, old.client.id)
@@ -551,7 +551,7 @@ async function rehearseRestore(browser: Browser) {
       'Skill not found in your Personal Workspace',
     )
     await freshPage.goto(skill.dashboardUrl)
-    await expect(freshPage.getByRole('textbox', { name: 'Local sync prefix' })).toHaveValue('pb')
+    await expect(freshPage.getByRole('textbox', { name: 'Prefix', exact: true })).toHaveValue('pb')
     await expect(
       freshPage.getByRole('link', { name: 'pb-memories-fixture', exact: true }),
     ).toBeVisible()

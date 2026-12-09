@@ -1,5 +1,3 @@
-import type { SkillStatus } from '@patchbay/contracts'
-import { Link } from '@tanstack/react-router'
 import { useId } from 'react'
 import { Icon } from '../icon'
 import { Button } from '../ui/button'
@@ -9,34 +7,8 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '../ui/dropdown-menu'
+import { Label } from '../ui/label'
 import { Switch } from '../ui/switch'
-import { tabsListVariants, tabsTriggerClassName } from '../ui/tabs'
-
-export function SkillStatusFilter({ status }: { status: SkillStatus }) {
-  return (
-    <nav aria-label="Skill status" className={tabsListVariants()}>
-      <Link
-        to="/skills"
-        activeOptions={{ exact: true }}
-        aria-current={status === 'enabled' ? 'true' : undefined}
-        className={tabsTriggerClassName}
-        data-active={status === 'enabled' ? '' : undefined}
-      >
-        Enabled
-      </Link>
-      <Link
-        to="/skills"
-        search={{ status: 'disabled' }}
-        activeOptions={{ exact: true }}
-        aria-current={status === 'disabled' ? 'true' : undefined}
-        className={tabsTriggerClassName}
-        data-active={status === 'disabled' ? '' : undefined}
-      >
-        Disabled
-      </Link>
-    </nav>
-  )
-}
 
 type StatusControlProps = {
   enabled: boolean
@@ -45,15 +17,22 @@ type StatusControlProps = {
 }
 
 function SkillEnabledSwitch({ enabled, pending, onChange }: StatusControlProps) {
-  const labelId = useId()
+  const switchId = useId()
+
   return (
     <div className="flex min-h-9 items-center gap-3 text-sm font-medium">
-      <span id={labelId}>Enabled</span>
+      <Label htmlFor={switchId} className={pending ? 'cursor-wait' : 'cursor-pointer'}>
+        {enabled ? 'Enabled' : 'Disabled'}
+      </Label>
       <Switch
-        aria-labelledby={labelId}
+        id={switchId}
+        aria-label="Enabled or Disabled"
+        nativeButton
+        render={<button type="button" />}
         checked={enabled}
         disabled={pending}
         onCheckedChange={onChange}
+        className="cursor-pointer data-checked:origin-right data-unchecked:origin-left motion-safe:hover:not-data-disabled:scale-x-110 motion-reduce:transition-none"
       />
     </div>
   )
@@ -70,7 +49,7 @@ export function SkillRowActions({
     <DropdownMenu>
       <DropdownMenuTrigger
         render={<Button variant="ghost" size="icon-sm" />}
-        aria-label={`Actions for ${name}`}
+        aria-label={`Actions for ${name}${enabled ? '' : ' (disabled)'}`}
         disabled={pending}
       >
         <Icon name="ellipsis" />
@@ -79,7 +58,7 @@ export function SkillRowActions({
         <DropdownMenuItem onClick={() => onChange(!enabled)}>
           {enabled ? 'Disable' : 'Enable'}
         </DropdownMenuItem>
-        {!enabled && <DeleteSkillMenuItem onDelete={onDelete} />}
+        <DeleteSkillMenuItem onDelete={onDelete} />
       </DropdownMenuContent>
     </DropdownMenu>
   )
@@ -94,20 +73,18 @@ export function SkillDetailActions({
   return (
     <>
       <SkillEnabledSwitch enabled={enabled} pending={pending} onChange={onChange} />
-      {!enabled && (
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={<Button variant="outline" size="icon" />}
-            aria-label="Skill actions"
-            disabled={pending}
-          >
-            <Icon name="ellipsis" />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DeleteSkillMenuItem onDelete={onDelete} />
-          </DropdownMenuContent>
-        </DropdownMenu>
-      )}
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={<Button variant="outline" size="icon" />}
+          aria-label="Skill actions"
+          disabled={pending}
+        >
+          <Icon name="ellipsis" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DeleteSkillMenuItem onDelete={onDelete} />
+        </DropdownMenuContent>
+      </DropdownMenu>
     </>
   )
 }
@@ -116,7 +93,7 @@ function DeleteSkillMenuItem({ onDelete }: { onDelete: () => void }) {
   return (
     <DropdownMenuItem variant="destructive" onClick={onDelete}>
       <Icon name="trash" />
-      Delete…
+      Delete
     </DropdownMenuItem>
   )
 }

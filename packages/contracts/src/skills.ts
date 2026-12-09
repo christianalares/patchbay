@@ -12,7 +12,6 @@ export const skillStatusSchema = z.enum(['enabled', 'disabled'])
 export const skillLibraryInputSchema = z.strictObject({
   personalId: z.uuid(),
   skillId: z.uuid().optional(),
-  status: skillStatusSchema.default('enabled'),
 })
 export const clientSkillAccessSchema = personalClientTargetSchema.extend({
   access: skillAccessSchema,

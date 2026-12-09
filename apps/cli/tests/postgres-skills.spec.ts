@@ -158,9 +158,36 @@ test('PostgreSQL Personal Skills save and read a complete bundle through OAuth',
       const viewerBox = await viewer.boundingBox()
       expect(viewerBox?.x).toBeGreaterThan(treeBox?.x ?? 0)
       expect(await viewer.locator('code').textContent()).toBe(skillFiles[0]?.content)
-      await tree.getByRole('button', { name: 'openai.yaml' }).click()
+      const agents = tree.getByRole('button', { name: 'agents', exact: true })
+      const openAiFile = tree.getByRole('button', { name: 'openai.yaml' })
+      await agents.hover()
+      await expect(agents).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+      await openAiFile.click()
       await expect(viewer.getByRole('heading', { name: 'openai.yaml' })).toBeVisible()
       await expect(viewer.locator('code')).toContainText('display_name: "memories-fixture"')
+      await expect(openAiFile).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+      await viewer.getByRole('heading', { name: 'openai.yaml' }).hover()
+      const unselectedFile = tree.getByRole('button', { name: 'SKILL.md', exact: true })
+      await expect
+        .poll(async () => {
+          const [folderColor, selectedColor, unselectedColor] = await Promise.all([
+            agents.evaluate((element) => getComputedStyle(element).color),
+            openAiFile.evaluate((element) => getComputedStyle(element).color),
+            unselectedFile.evaluate((element) => getComputedStyle(element).color),
+          ])
+          return folderColor === selectedColor && selectedColor !== unselectedColor
+        })
+        .toBe(true)
+      await agents.click()
+      await expect(openAiFile).toBeHidden()
+      await agents.click()
+      await expect(openAiFile).toHaveAttribute('aria-current', 'true')
+
+      await tree.getByRole('button', { name: 'Collapse memories-fixture' }).click()
+      await expect(openAiFile).toBeHidden()
+      await tree.getByRole('button', { name: 'Expand memories-fixture' }).click()
+      await expect(openAiFile).toBeVisible()
+      await expect(viewer.getByRole('heading', { name: 'openai.yaml' })).toBeVisible()
       await expect(root).toHaveAttribute('aria-current', 'page')
       await expect(root).toHaveAttribute('aria-expanded', 'true')
 

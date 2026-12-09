@@ -13,12 +13,14 @@ import {
 
 export function DeleteSkillDialog({
   name,
+  enabled,
   pending,
   error,
   onCancel,
   onConfirm,
 }: {
   name: string
+  enabled: boolean
   pending: boolean
   error: Error | null
   onCancel: () => void
@@ -39,8 +41,8 @@ export function DeleteSkillDialog({
         <AlertDialogHeader>
           <AlertDialogTitle>Delete {name}?</AlertDialogTitle>
           <AlertDialogDescription>
-            This permanently deletes the entire {name} skill bundle and all its files from your{' '}
-            {personalWorkspaceName}.
+            This permanently deletes the {enabled ? 'enabled' : 'disabled'} {name} skill bundle and
+            all its files from your {personalWorkspaceName}.
           </AlertDialogDescription>
         </AlertDialogHeader>
         {error && (

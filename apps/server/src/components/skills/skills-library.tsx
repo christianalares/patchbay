@@ -1,4 +1,4 @@
-import { personalWorkspaceName, type SkillStatus, skillRootFile } from '@patchbay/contracts'
+import { personalWorkspaceName, skillRootFile } from '@patchbay/contracts'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { cn } from 'cn'
@@ -13,27 +13,21 @@ import { SkillLocalSyncPrefixForm } from '../forms/skill-local-sync-prefix-form'
 import { Icon } from '../icon'
 import { PageMain } from '../page'
 import { Badge } from '../ui/badge'
-import { buttonVariants } from '../ui/button'
+import { Button, buttonVariants } from '../ui/button'
+import { Collapsible, CollapsibleTrigger } from '../ui/collapsible'
 import { DeleteSkillDialog } from './delete-skill-dialog'
-import { SkillFileTree } from './skill-file-tree'
-import { SkillDetailActions, SkillRowActions, SkillStatusFilter } from './skill-status-controls'
+import { SkillFileTree, SkillTreeChevron, SkillTreePanel } from './skill-file-tree'
+import { SkillDetailActions, SkillRowActions } from './skill-status-controls'
 
 type LibrarySkill = QueryOutput['skills']['library']['skills'][number]
 type DeleteSkillTarget = {
   name: string
+  enabled: boolean
   input: MutationInput['skills']['deleteSkill']
 }
 
-export function SkillsLibrary({
-  personalId,
-  skillId,
-  status,
-}: {
-  personalId: string
-  skillId?: string
-  status?: SkillStatus
-}) {
-  const library = useQuery(queryOptions.skills.library(personalId, skillId, status))
+export function SkillsLibrary({ personalId, skillId }: { personalId: string; skillId?: string }) {
+  const library = useQuery(queryOptions.skills.library(personalId, skillId))
   const unavailable =
     workspaceAccessDenied(library.error) ||
     (library.error instanceof RequestResultError && library.error.code === 'SKILL_UNAVAILABLE')
@@ -90,6 +84,7 @@ function SkillsLibraryContent({
   const setStatusMutation = useMutation(mutationOptions.skills.setStatus())
   const deleteSkillMutation = useMutation(mutationOptions.skills.deleteSkill())
   const [filePath, setFilePath] = useState(skillRootFile)
+  const [treeExpanded, setTreeExpanded] = useState(true)
   const [deleteTarget, setDeleteTarget] = useState<DeleteSkillTarget | null>(null)
   const pending = setStatusMutation.isPending || deleteSkillMutation.isPending
 
@@ -102,10 +97,11 @@ function SkillsLibraryContent({
     })
   }
 
-  function openDelete({ displayName, skillId, revision, workspaceId }: LibrarySkill) {
+  function openDelete({ displayName, enabled, skillId, revision, workspaceId }: LibrarySkill) {
     deleteSkillMutation.reset()
     setDeleteTarget({
       name: displayName,
+      enabled,
       input: { personalId: workspaceId, skillId, revision },
     })
   }
@@ -115,13 +111,13 @@ function SkillsLibraryContent({
       onSuccess: ({ skillId: deletedId }) => {
         setDeleteTarget(null)
         if (deletedId === skillId) {
-          void navigate({ to: '/skills', search: { status: 'disabled' }, replace: true })
+          void navigate({ to: '/skills', replace: true })
         }
       },
     })
   }
 
-  const { skills, files, localSyncPrefix, status } = data
+  const { skills, files, localSyncPrefix } = data
   const selectedSkill = skills.find((skill) => skill.skillId === skillId)
   const file = files?.find(({ path }) => path === filePath)
   return (
@@ -131,45 +127,68 @@ function SkillsLibraryContent({
         aria-label="Skill library"
         className="min-h-0 min-w-0 border-b bg-muted/40 lg:overflow-y-auto lg:border-r lg:border-b-0"
       >
-        <div className="space-y-3 border-b px-4 py-4">
+        <div className="border-b px-4 py-4">
           <h2 className="text-sm font-semibold">{personalWorkspaceName}</h2>
-          <SkillStatusFilter status={status} />
         </div>
         <SkillLocalSyncPrefixForm personalId={personalId} prefix={localSyncPrefix} />
         <ul className="space-y-1 p-3">
           {skills.map((skill) => {
             const active = skill.skillId === skillId
+            const expanded = active && treeExpanded
+
             return (
-              <li key={skill.skillId}>
+              <Collapsible
+                key={skill.skillId}
+                render={<li />}
+                open={expanded}
+                onOpenChange={setTreeExpanded}
+              >
                 <div className="flex min-w-0 items-center gap-1">
+                  {active && (
+                    <CollapsibleTrigger
+                      render={<Button variant="ghost" size="icon-xs" />}
+                      className="group cursor-pointer bg-transparent! text-muted-foreground"
+                      aria-label={`${expanded ? 'Collapse' : 'Expand'} ${skill.displayName}`}
+                    >
+                      <SkillTreeChevron />
+                    </CollapsibleTrigger>
+                  )}
                   <Link
                     to="/skills/$skillId"
                     params={{ skillId: skill.skillId }}
                     aria-current={active ? 'page' : undefined}
-                    aria-expanded={active}
+                    aria-expanded={expanded}
+                    aria-label={skill.enabled ? skill.displayName : `${skill.displayName} Disabled`}
+                    title={skill.displayName}
                     className={buttonVariants({
                       variant: 'ghost',
                       size: 'sm',
                       className: cn(
                         'min-w-0 flex-1 justify-start gap-2 px-2 font-normal aria-current:bg-sidebar-accent aria-current:font-medium',
-                        !skill.enabled && 'text-muted-foreground',
+                        !skill.enabled &&
+                          'text-muted-foreground hover:text-muted-foreground aria-expanded:text-muted-foreground',
                       ),
                     })}
                     onClick={() => {
                       if (active) {
                         setFilePath(skillRootFile)
+                        setTreeExpanded(true)
                       }
                     }}
                   >
                     <Icon
-                      name={active ? 'folderOpen' : 'folder'}
+                      name={expanded ? 'folderOpen' : 'folder'}
                       className="text-muted-foreground"
                     />
-                    <span className="truncate">{skill.displayName}</span>
-                    {!skill.enabled && (
-                      <Badge variant="muted" className="ml-auto">
-                        Disabled
-                      </Badge>
+                    {localSyncPrefix && skill.localSyncName ? (
+                      <span className="flex min-w-0 items-center gap-0.5">
+                        <Badge variant="outline" className="min-w-0 shrink text-current">
+                          <span className="truncate">{localSyncPrefix}</span>
+                        </Badge>
+                        <span className="truncate">-{skill.name}</span>
+                      </span>
+                    ) : (
+                      <span className="truncate">{skill.displayName}</span>
                     )}
                   </Link>
                   <SkillRowActions
@@ -181,15 +200,17 @@ function SkillsLibraryContent({
                   />
                 </div>
                 {active && files && (
-                  <div className="mt-1 mb-2">
-                    <SkillFileTree
-                      paths={files.map(({ path }) => path)}
-                      selected={filePath}
-                      onSelect={setFilePath}
-                    />
-                  </div>
+                  <SkillTreePanel>
+                    <div className="mt-1 mb-2">
+                      <SkillFileTree
+                        paths={files.map(({ path }) => path)}
+                        selected={filePath}
+                        onSelect={setFilePath}
+                      />
+                    </div>
+                  </SkillTreePanel>
                 )}
-              </li>
+              </Collapsible>
             )
           })}
         </ul>
@@ -241,15 +262,14 @@ function SkillsLibraryContent({
         {file && <SkillFileViewer key={file.path} file={file} />}
         {skills.length === 0 && (
           <p className="p-5 text-sm text-muted-foreground">
-            {status === 'disabled'
-              ? 'No disabled skills.'
-              : 'No skills yet. Ask your agent to create a skill in Patchbay.'}
+            No skills yet. Ask your agent to create a skill in Patchbay.
           </p>
         )}
       </div>
       {deleteTarget && (
         <DeleteSkillDialog
           name={deleteTarget.name}
+          enabled={deleteTarget.enabled}
           pending={deleteSkillMutation.isPending}
           error={deleteSkillMutation.error}
           onCancel={() => setDeleteTarget(null)}
