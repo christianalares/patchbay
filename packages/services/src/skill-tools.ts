@@ -11,6 +11,8 @@ import {
   skillListOutputSchema,
   skillSetStatusInputSchema,
   skillSetStatusOutputSchema,
+  skillUpdateInputSchema,
+  skillUpdateOutputSchema,
   type toolCallSchema,
 } from '@patchbay/contracts'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
@@ -29,6 +31,7 @@ import {
   listClientSkills,
   savedSkillAccess,
   setClientSkillStatus,
+  updateClientSkill,
 } from './postgres-skills.js'
 import { toolDefinitionFingerprint } from './tool-fingerprint.js'
 import { toolSearchPage } from './tool-search-page.js'
@@ -87,6 +90,14 @@ const createTool = skillTool(
   skillCreateOutputSchema,
   'mutating',
 )
+const updateTool = skillTool(
+  'c425a839-4b6a-47c0-9b7d-ac87f8239f85',
+  'skills.update',
+  'Replace a Personal skill using its skillId and current revision. Supply SKILL.md and every file to keep. Change the name in SKILL.md to rename it. Ask the User to resolve name collisions. If asked to reuse the former name, call skills.create after the rename succeeds and report both outcomes.',
+  skillUpdateInputSchema,
+  skillUpdateOutputSchema,
+  'mutating',
+)
 const setStatusTool = skillTool(
   '876bc9f7-8fe3-4bbb-a4c1-573b8e30fa33',
   'skills.set_status',
@@ -95,13 +106,15 @@ const setStatusTool = skillTool(
   skillSetStatusOutputSchema,
   'mutating',
 )
-export const skillTools = [listTool, getTool, createTool, setStatusTool]
+export const skillTools = [listTool, getTool, createTool, updateTool, setStatusTool]
 
 function permittedSkillTools(access: SkillAccess) {
   if (access === 'none') {
     return []
   }
-  return access === 'write' ? skillTools : [listTool, getTool]
+  return skillTools.filter(
+    (tool) => tool.classification.value === 'read-only' || access === 'write',
+  )
 }
 
 function requireSkillTool(toolId: string, access: SkillAccess) {
@@ -207,6 +220,14 @@ export function createSkillToolService(
             db,
             toolScope,
             parseInput(skillCreateInputSchema, args.arguments),
+            assertLive,
+          )
+        }
+        if (tool === updateTool) {
+          return updateClientSkill(
+            db,
+            toolScope,
+            parseInput(skillUpdateInputSchema, args.arguments),
             assertLive,
           )
         }

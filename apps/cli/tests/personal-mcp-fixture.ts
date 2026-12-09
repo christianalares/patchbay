@@ -98,8 +98,11 @@ export async function personalInstallation(
     .launch(['operator', 'signup', '--public-signup', 'on'], false, undefined, {}, launcher)
     .result()
   expect(signup.code, signup.stderr).toBe(0)
+  await using startup = new AsyncDisposableStack()
   const github = await githubFixture(origin)
+  startup.defer(github.close)
   const upstream = await upstreamFixture()
+  startup.defer(upstream.close)
   const notionTransport = fileURLToPath(new URL('./fixtures/notion-transport.mjs', import.meta.url))
   const serve = (launcher?: string, environment: Record<string, string> = {}) => {
     return installation.launch(
@@ -123,6 +126,9 @@ export async function personalInstallation(
     )
   }
   let server = serve(launcher)
+  startup.defer(async () => {
+    await server.stop()
+  })
   async function ready() {
     if (!proxy) {
       await server.ready()
@@ -144,6 +150,7 @@ export async function personalInstallation(
     'Content-Type': 'application/json',
     'X-Patchbay-Request': '1',
   }
+  const cleanup = startup.move()
 
   return {
     github,
@@ -188,10 +195,7 @@ export async function personalInstallation(
       server = serve()
       await ready()
     },
-    async close() {
-      await github.close()
-      await upstream.close()
-    },
+    close: () => cleanup.disposeAsync(),
   }
 }
 

@@ -7,9 +7,10 @@ import {
   type skillGetInputSchema,
   skillLibraryInputSchema,
   type skillSetStatusInputSchema,
+  type skillUpdateInputSchema,
 } from '@patchbay/contracts'
 import { OperationError, tryCatch } from '@patchbay/utils'
-import { and, DrizzleQueryError, eq, sql } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import { DatabaseError } from 'pg'
 import type { ConsumerToolAuthority } from './consumer-tools.js'
@@ -107,6 +108,29 @@ function linkSkill(skill: Omit<SkillSummary, 'dashboardUrl'>, origin: string): S
   return { ...skill, dashboardUrl: new URL(`/skills/${skill.skillId}`, origin).href }
 }
 
+function skillRevisionChanged() {
+  return new OperationError(
+    'SKILL_REVISION_CHANGED',
+    'The skill changed. List skills for its current revision.',
+  )
+}
+
+function skillNameConflict() {
+  return new OperationError(
+    'SKILL_NAME_CONFLICT',
+    'That skill name is already in use. Ask the User to choose a different name.',
+  )
+}
+
+function isEnabledSkillNameConflict(error: Error) {
+  const cause = error.cause
+  return (
+    cause instanceof DatabaseError &&
+    cause.code === '23505' &&
+    cause.constraint === 'personal_skill_enabled_name'
+  )
+}
+
 export async function listClientSkills(db: NodePgDatabase, scope: SkillScope, enabled: boolean) {
   const entries = await catalog(db, scope.workspaceId, enabled)
   return entries.map((entry) => linkSkill(entry, scope.dashboardOrigin))
@@ -122,10 +146,7 @@ export async function getClientSkill(
     throw toolUnavailable()
   }
   if (saved.revision !== revision) {
-    throw new OperationError(
-      'SKILL_REVISION_CHANGED',
-      'The skill changed. List skills for its current revision.',
-    )
+    throw skillRevisionChanged()
   }
   const { files, ...skill } = saved
   return { ...linkSkill(skill, scope.dashboardOrigin), files: files.map(readSkillFile) }
@@ -155,11 +176,62 @@ export async function createClientSkill(
     .returning(skillSummaryColumns)
   assertCurrent()
   if (!saved) {
-    throw new OperationError(
-      'SKILL_NAME_CONFLICT',
-      'That skill name is already in use. Ask the User to choose a different name.',
-    )
+    throw skillNameConflict()
   }
+  return linkSkill(saved, scope.dashboardOrigin)
+}
+
+export async function updateClientSkill(
+  db: NodePgDatabase,
+  scope: SkillScope,
+  { skillId, revision, files }: typeof skillUpdateInputSchema._output,
+  assertCurrent: () => void,
+) {
+  const skillInWorkspace = skillIdentity(scope.workspaceId, skillId)
+  const [current] = await db
+    .select({ ...skillSummaryColumns, files: personalSkill.files })
+    .from(personalSkill)
+    .where(skillInWorkspace)
+    .for('update')
+  if (!current) {
+    throw toolUnavailable()
+  }
+
+  if (current.revision !== revision) {
+    throw skillRevisionChanged()
+  }
+
+  const bundle = await validateSkillBundle(files)
+  assertCurrent()
+  const { files: currentFiles, ...currentSummary } = current
+  const currentContents = new Map(currentFiles.map(({ path, content }) => [path, content]))
+  if (
+    currentFiles.length === bundle.files.length &&
+    bundle.files.every(({ path, content }) => currentContents.get(path) === content)
+  ) {
+    return linkSkill(currentSummary, scope.dashboardOrigin)
+  }
+
+  const [error, updated] = await tryCatch(() => {
+    return db
+      .update(personalSkill)
+      .set({ ...bundle, revision: revision + 1 })
+      .where(and(skillInWorkspace, eq(personalSkill.revision, revision)))
+      .returning(skillSummaryColumns)
+  })
+  assertCurrent()
+  if (error) {
+    if (isEnabledSkillNameConflict(error)) {
+      throw skillNameConflict()
+    }
+    throw error
+  }
+
+  const [saved] = updated
+  if (!saved) {
+    throw skillRevisionChanged()
+  }
+
   return linkSkill(saved, scope.dashboardOrigin)
 }
 
@@ -189,20 +261,16 @@ async function setStoredSkillStatus(
     return current
   }
 
-  const [error, saved] = await tryCatch(() =>
-    db
+  const [error, saved] = await tryCatch(() => {
+    return db
       .update(personalSkill)
       .set({ enabled, revision: revision + 1 })
       .where(target)
-      .returning(skillSummaryColumns),
-  )
+      .returning(skillSummaryColumns)
+  })
+  assertCurrent?.()
   if (error) {
-    if (
-      error instanceof DrizzleQueryError &&
-      error.cause instanceof DatabaseError &&
-      error.cause.code === '23505' &&
-      error.cause.constraint === 'personal_skill_enabled_name'
-    ) {
+    if (isEnabledSkillNameConflict(error)) {
       throw new OperationError(
         'SKILL_NAME_CONFLICT',
         'An enabled skill already uses this name. Choose a different name or disable the other skill before enabling this one.',
@@ -211,7 +279,6 @@ async function setStoredSkillStatus(
     throw error
   }
 
-  assertCurrent?.()
   return saved[0]
 }
 

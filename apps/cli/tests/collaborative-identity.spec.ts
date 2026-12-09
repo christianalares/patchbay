@@ -296,7 +296,14 @@ async function browseWorkspaceLibrary(installation: Installation, page: Page, po
     await page.reload()
     await expect(builtInTools.getByRole('heading', { level: 2 })).toHaveText(
       postgres
-        ? ['connections.list', 'skills.list', 'skills.get', 'skills.create']
+        ? [
+            'connections.list',
+            'skills.list',
+            'skills.get',
+            'skills.create',
+            'skills.update',
+            'skills.set_status',
+          ]
         : ['connections.list', 'skills.list', 'skills.get'],
     )
     await expect(

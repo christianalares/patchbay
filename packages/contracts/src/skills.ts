@@ -35,6 +35,7 @@ const skillFileSchema = z.strictObject({
   encoding: z.enum(['utf-8', 'base64']),
   content: z.string().max(Math.ceil(skillBundleByteLimit / 3) * 4),
 })
+const skillBundleFilesSchema = z.array(skillFileSchema).min(1).max(skillBundleFileLimit)
 
 const skillSummaryFields = {
   skillId: z.uuid(),
@@ -48,6 +49,7 @@ const skillSummarySchema = z.strictObject({
   ...skillSummaryFields,
   dashboardUrl: z.url(),
 })
+const skillRevisionSchema = skillSummarySchema.pick({ skillId: true, revision: true })
 const skillScopeFields = {
   version: z.literal(1),
   installationId: z.uuid(),
@@ -68,9 +70,7 @@ export const skillListOutputSchema = z.strictObject({
   nextCursor: z.string().optional(),
   localSyncPrefix: z.null(),
 })
-export const skillGetInputSchema = z.strictObject({
-  skillId: z.uuid(),
-  revision: z.int().positive(),
+export const skillGetInputSchema = skillRevisionSchema.extend({
   status: skillStatusSchema.default('enabled'),
 })
 export const skillGetOutputSchema = skillSummarySchema.extend({
@@ -78,14 +78,16 @@ export const skillGetOutputSchema = skillSummarySchema.extend({
   files: z.array(skillFileSchema),
 })
 export const skillCreateInputSchema = z.strictObject({
-  files: z.array(skillFileSchema).min(1).max(skillBundleFileLimit),
+  files: skillBundleFilesSchema,
   enabled: z.boolean().default(true),
 })
 export const skillCreateOutputSchema = skillSummarySchema
+export const skillUpdateInputSchema = skillRevisionSchema.extend({
+  files: skillBundleFilesSchema,
+})
+export const skillUpdateOutputSchema = skillSummarySchema
 
-export const skillSetStatusInputSchema = z.strictObject({
-  skillId: z.uuid(),
-  revision: z.int().positive(),
+export const skillSetStatusInputSchema = skillRevisionSchema.extend({
   enabled: z.boolean(),
 })
 export const skillSetStatusOutputSchema = skillSummarySchema
