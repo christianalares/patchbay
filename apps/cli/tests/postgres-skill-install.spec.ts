@@ -28,9 +28,13 @@ const fixtureRoot =
   '\uFEFF---\r\nname: >- # loader label\r\n  utility-fixture\r\ndescription: "Grüße"\r\nmetadata:\r\n  author: fixture\r\n  patchbay-scope: stale\r\n---\r\nKeep this text.\r\n'
 const supportingPath = 'scripts/data.sh'
 const supportingBytes = Buffer.from([0x00, 0xff, 0x0d, 0x0a])
+const displayPath = 'agents/openai.yaml'
+const authoredDisplay =
+  'interface:\r\n  display_name: "utility-fixture" # Picker label\r\n  short_description: Utility fixture\r\n'
 const fixtureFiles = [
   { path: rootFile, encoding: 'utf-8', content: fixtureRoot },
   { path: supportingPath, encoding: 'base64', content: supportingBytes.toString('base64') },
+  { path: displayPath, encoding: 'utf-8', content: authoredDisplay },
 ]
 
 function mcpError(code: string) {
@@ -221,6 +225,24 @@ test('OAuth delivers a prefixed install bundle with exact bytes and in-bundle ow
     files,
   })
   expect(files[1]).toEqual(fixtureFiles[1])
+  const expectedDisplay = authoredDisplay.replace('"utility-fixture"', '"pb-utility-fixture"')
+  expect(files.find(({ path }) => path === displayPath)).toEqual({
+    path: displayPath,
+    encoding: 'utf-8',
+    content: expectedDisplay,
+  })
+
+  await page.goto(saved.dashboardUrl)
+  const viewer = page.getByRole('region', { name: 'Read-only file viewer' })
+  await expect(viewer.locator('code')).toContainText('  utility-fixture')
+  const preview = viewer.getByRole('button', { name: 'Local sync preview' })
+  await preview.click()
+  await expect(viewer.locator('code')).toContainText('pb-utility-fixture')
+  await page.getByRole('button', { name: 'openai.yaml', exact: true }).click()
+  await expect(viewer.locator('code')).toContainText('display_name: "pb-utility-fixture"')
+  await preview.click()
+  await expect(viewer.locator('code')).toContainText('display_name: "utility-fixture"')
+  await openSkillsAccess(page, installation.url, clientName)
 
   const directory = join(installation.directory, 'pb-utility-fixture')
   for (const { path, content, encoding } of files) {
@@ -285,6 +307,7 @@ test('OAuth delivers a prefixed install bundle with exact bytes and in-bundle ow
     files: [
       { ...fixtureFiles[0], content: fixtureRoot.replace('utility-fixture', 'new-fixture') },
       fixtureFiles[1],
+      fixtureFiles[2],
     ],
   })
   const renamed = skillUpdateOutputSchema.parse(renamedResult)
@@ -295,6 +318,9 @@ test('OAuth delivers a prefixed install bundle with exact bytes and in-bundle ow
   const renamedResultBundle = await callSkillTool(mcp, get, { ...installArgs, revision: 2 })
   const renamedBundle = skillGetOutputSchema.parse(renamedResultBundle)
   expect(renamedBundle).toMatchObject({ ...source, ...renamed, localSyncName: 'pb-new-fixture' })
+  expect(renamedBundle.files.find(({ path }) => path === displayPath)?.content).toBe(
+    authoredDisplay.replace('"utility-fixture"', '"pb-new-fixture"'),
+  )
   expect(renamedBundle.files[0]?.content).toContain(`patchbay-skill: "${pinned.skillId}"`)
   expect(renamedBundle.files[0]?.content).toContain('patchbay-revision: "2"')
   expect(renamedBundle.files[0]?.content).not.toContain(expectedChecksum)

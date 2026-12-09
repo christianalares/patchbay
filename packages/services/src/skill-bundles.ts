@@ -11,7 +11,7 @@ import {
   skillRootFile,
 } from '@patchbay/contracts'
 import { OperationError, tryCatch } from '@patchbay/utils'
-import { Composer, CST, isMap, Parser, Scalar, visit } from 'yaml'
+import { Composer, CST, isMap, isScalar, Parser, Scalar, visit } from 'yaml'
 import { skillInstallChecksumPlaceholder, skillInstallMetadata } from './skill-sync-workflow.js'
 
 const invalidPathCharacters = /[<>:"\\|?*\p{Cc}\p{Cs}]/u
@@ -177,6 +177,64 @@ function sha256(bytes: string | Buffer) {
   return createHash('sha256').update(bytes).digest('hex')
 }
 
+function isOpenAiMetadata(path: string) {
+  return path === 'agents/openai.yaml' || path === 'agents/openai.yml'
+}
+
+async function localDisplayName(file: SkillFile, name: string): Promise<SkillFile> {
+  if (!isOpenAiMetadata(file.path) || file.encoding !== 'utf-8') {
+    return file
+  }
+
+  const [error, document] = await tryCatch(() => parseFrontmatter(file.content))
+  if (error) {
+    return file
+  }
+
+  const label = document.getIn(['interface', 'display_name'], true)
+  if (!isScalar(label) || typeof label.value !== 'string' || label.value === name || !label.range) {
+    return file
+  }
+
+  const [start, end] = label.range
+  const trailingLines = /(?:\r?\n)+$/.exec(file.content.slice(start, end))?.[0] ?? ''
+  return {
+    ...file,
+    content:
+      file.content.slice(0, start) + JSON.stringify(name) + trailingLines + file.content.slice(end),
+  }
+}
+
+async function localSkillNames(files: SkillFile[], localSyncName: string) {
+  const {
+    document,
+    source,
+    frontmatterStart,
+    frontmatterEnd,
+    files: stored,
+  } = await parseSkillBundle(files)
+  const localFiles = await Promise.all(
+    stored.map((file) => localDisplayName(readSkillFile(file), localSyncName)),
+  )
+  document.set('name', localSyncName)
+
+  const opening = source.slice(0, frontmatterStart)
+  const remainder = source.slice(frontmatterEnd)
+  function renderRoot() {
+    const yaml = document.toString({ lineWidth: 0 })
+    const frontmatter = opening.endsWith('\r\n') ? yaml.replaceAll('\n', '\r\n') : yaml
+    return opening + frontmatter + remainder
+  }
+
+  return { document, files: localFiles, renderRoot }
+}
+
+export async function previewLocalSkillNames(files: SkillFile[], localSyncName: string) {
+  const local = await localSkillNames(files, localSyncName)
+  const root: SkillFile = { path: skillRootFile, encoding: 'utf-8', content: local.renderRoot() }
+  return [root, ...local.files.filter(({ path }) => isOpenAiMetadata(path))]
+}
+
 export async function prepareLocalSkillBundle(
   files: SkillFile[],
   localSyncName: string,
@@ -186,13 +244,7 @@ export async function prepareLocalSkillBundle(
     revision,
   }: Pick<typeof skillGetOutputSchema._output, 'scopeId' | 'skillId' | 'revision'>,
 ) {
-  const {
-    document,
-    source,
-    frontmatterStart,
-    frontmatterEnd,
-    files: stored,
-  } = await parseSkillBundle(files)
+  const { document, files: localFiles, renderRoot } = await localSkillNames(files, localSyncName)
   // Reading the value treats an empty or null YAML scalar like an absent field.
   const authoredMetadata = document.get('metadata')
   if (
@@ -212,29 +264,20 @@ export async function prepareLocalSkillBundle(
   fields.set(skill, ownershipScalar(skillId))
   fields.set(revisionKey, ownershipScalar(String(revision)))
   fields.set(checksum, digest)
-  document.set('name', localSyncName)
   document.set('metadata', fields)
 
-  const opening = source.slice(0, frontmatterStart)
-  const remainder = source.slice(frontmatterEnd)
-  function installedRoot() {
-    const yaml = document.toString({ lineWidth: 0 })
-    const frontmatter = opening.endsWith('\r\n') ? yaml.replaceAll('\n', '\r\n') : yaml
-    return opening + frontmatter + remainder
-  }
-
-  const rootWithPlaceholder = installedRoot()
-  const records = stored.map(({ path, content }) => {
-    const bytes = path === skillRootFile ? rootWithPlaceholder : Buffer.from(content, 'base64')
-    return sha256(path) + sha256(bytes)
+  const rootWithPlaceholder = renderRoot()
+  const records = localFiles.map((file) => {
+    const bytes = file.path === skillRootFile ? rootWithPlaceholder : decodeFile(file)
+    return sha256(file.path) + sha256(bytes)
   })
   digest.value = sha256(records.sort().join(''))
-  const root = installedRoot()
-  return stored.map((file): SkillFile => {
+  const root = renderRoot()
+  return localFiles.map((file): SkillFile => {
     if (file.path === skillRootFile) {
       return { path: file.path, encoding: 'utf-8', content: root }
     }
-    return readSkillFile(file)
+    return file
   })
 }
 
