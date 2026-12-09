@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
-import { createFileRoute, Link } from '@tanstack/react-router'
-import { DashboardBreadcrumbs } from '../../../../../../components/dashboard/dashboard-breadcrumbs'
+import { createFileRoute } from '@tanstack/react-router'
+import { ConnectionsBreadcrumbs } from '../../../../../../components/connections/connections-breadcrumbs'
 import { WorkspaceConnectionLayout } from '../../../../../../components/workspaces/workspace-connections'
 import { connectionAccessDenied } from '../../../../../../lib/connection-workspace'
 import { queryOptions } from '../../../../../../queries'
@@ -20,16 +20,7 @@ function ConnectionBreadcrumbs() {
   )
   const name = connectionAccessDenied(connection.error) ? undefined : connection.data?.name
 
-  return (
-    <DashboardBreadcrumbs
-      parent={
-        <Link to="/connections" activeOptions={{ exact: true }} search={{ workspace: workspaceId }}>
-          Connections
-        </Link>
-      }
-      current={name ?? 'Connection'}
-    />
-  )
+  return <ConnectionsBreadcrumbs current={name ?? 'Connection'} workspaceId={workspaceId} />
 }
 
 function Screen() {

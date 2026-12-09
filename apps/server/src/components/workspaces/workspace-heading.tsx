@@ -11,13 +11,8 @@ export function WorkspaceHeading({
 }) {
   return (
     <PageHeader>
-      <p id="workspace-kind" className="text-sm text-muted-foreground">
-        {workspace.kind === 'personal' ? 'Personal' : 'Shared'}
-      </p>
       <div className="flex flex-wrap items-center gap-2">
-        <PageTitle aria-describedby="workspace-kind" focusOnMount={false}>
-          {workspace.name}
-        </PageTitle>
+        <PageTitle focusOnMount={false}>{workspace.name}</PageTitle>
         {workspace.kind === 'shared' && (
           <Badge variant="secondary">{workspaceRoleLabels[workspace.role]}</Badge>
         )}
