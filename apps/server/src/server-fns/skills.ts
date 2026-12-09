@@ -1,4 +1,5 @@
 import {
+  dashboardSkillDeleteSchema,
   dashboardSkillSetStatusSchema,
   skillLibraryInputSchema,
   skillLocalSyncPrefixInputSchema,
@@ -44,5 +45,18 @@ export const setLocalSyncPrefix = createServerFn({ method: 'POST' })
       const authority = await identity.clientAuthority(headers)
 
       return skills.setLocalSyncPrefix(authority, data)
+    })
+  })
+
+export const deleteSkill = createServerFn({ method: 'POST' })
+  .validator(dashboardSkillDeleteSchema)
+  .handler(({ context, data }) => {
+    return result(async () => {
+      const { headers } = getRequest()
+      assertCollaborativeMutation(headers, context.origin)
+      const { identity, skills } = workspaceServices(context)
+      const authority = await identity.clientAuthority(headers)
+
+      return skills.deleteSkill(authority, data)
     })
   })

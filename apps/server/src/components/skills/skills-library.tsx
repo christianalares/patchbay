@@ -1,9 +1,9 @@
 import { personalWorkspaceName, type SkillStatus, skillRootFile } from '@patchbay/contracts'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { Link } from '@tanstack/react-router'
+import { Link, useNavigate } from '@tanstack/react-router'
 import { cn } from 'cn'
 import { useState } from 'react'
-import { mutationOptions } from '../../mutations'
+import { type MutationInput, mutationOptions } from '../../mutations'
 import { type QueryOutput, queryOptions } from '../../queries'
 import { PageHeading } from '../dashboard/page-heading'
 import { LoadingRows, QueryError } from '../dashboard/query-state'
@@ -12,15 +12,16 @@ import { Icon } from '../icon'
 import { PageMain } from '../page'
 import { Badge } from '../ui/badge'
 import { buttonVariants } from '../ui/button'
+import { DeleteSkillDialog } from './delete-skill-dialog'
 import { SkillFileTree } from './skill-file-tree'
 import { SkillLocalSyncBadge, SkillLocalSyncName } from './skill-local-sync'
-import {
-  SkillEnabledSwitch,
-  SkillRowStatusAction,
-  SkillStatusFilter,
-} from './skill-status-controls'
+import { SkillDetailActions, SkillRowActions, SkillStatusFilter } from './skill-status-controls'
 
 type LibrarySkill = QueryOutput['skills']['library']['skills'][number]
+type DeleteSkillTarget = {
+  name: string
+  input: MutationInput['skills']['deleteSkill']
+}
 
 export function SkillsLibrary({
   personalId,
@@ -32,8 +33,12 @@ export function SkillsLibrary({
   status?: SkillStatus
 }) {
   const library = useQuery(queryOptions.skills.library(personalId, skillId, status))
+  const navigate = useNavigate()
   const setStatusMutation = useMutation(mutationOptions.skills.setStatus())
+  const deleteSkillMutation = useMutation(mutationOptions.skills.deleteSkill())
   const [filePath, setFilePath] = useState(skillRootFile)
+  const [deleteTarget, setDeleteTarget] = useState<DeleteSkillTarget | null>(null)
+  const pending = setStatusMutation.isPending || deleteSkillMutation.isPending
 
   function changeStatus(skill: LibrarySkill, enabled: boolean) {
     setStatusMutation.mutate({
@@ -41,6 +46,22 @@ export function SkillsLibrary({
       skillId: skill.skillId,
       revision: skill.revision,
       enabled,
+    })
+  }
+
+  function openDelete({ name, skillId, revision, workspaceId }: LibrarySkill) {
+    deleteSkillMutation.reset()
+    setDeleteTarget({ name, input: { personalId: workspaceId, skillId, revision } })
+  }
+
+  function confirmDelete(input: DeleteSkillTarget['input']) {
+    deleteSkillMutation.mutate(input, {
+      onSuccess: ({ skillId: deletedId }) => {
+        setDeleteTarget(null)
+        if (deletedId === skillId) {
+          void navigate({ to: '/skills', search: { status: 'disabled' }, replace: true })
+        }
+      },
     })
   }
 
@@ -116,11 +137,12 @@ export function SkillsLibrary({
                       </Badge>
                     )}
                   </Link>
-                  <SkillRowStatusAction
+                  <SkillRowActions
                     name={skill.name}
                     enabled={skill.enabled}
-                    pending={setStatusMutation.isPending}
+                    pending={pending}
                     onChange={(enabled) => changeStatus(skill, enabled)}
+                    onDelete={() => openDelete(skill)}
                   />
                 </div>
                 {active && files && (
@@ -149,10 +171,11 @@ export function SkillsLibrary({
                 </Badge>
               }
               actions={
-                <SkillEnabledSwitch
+                <SkillDetailActions
                   enabled={selectedSkill.enabled}
-                  pending={setStatusMutation.isPending}
+                  pending={pending}
                   onChange={(enabled) => changeStatus(selectedSkill, enabled)}
+                  onDelete={() => openDelete(selectedSkill)}
                 />
               }
             />
@@ -176,6 +199,15 @@ export function SkillsLibrary({
           </p>
         )}
       </div>
+      {deleteTarget && (
+        <DeleteSkillDialog
+          name={deleteTarget.name}
+          pending={deleteSkillMutation.isPending}
+          error={deleteSkillMutation.error}
+          onCancel={() => setDeleteTarget(null)}
+          onConfirm={() => confirmDelete(deleteTarget.input)}
+        />
+      )}
     </main>
   )
 }

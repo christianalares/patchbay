@@ -12,6 +12,7 @@ import {
   connectionRemoveSchema,
   connectionScopeTokenFormSchema,
   connectionSettingsSchema,
+  dashboardSkillDeleteSchema,
   dashboardSkillSetStatusSchema,
   invitationManagementActionSchema,
   invitationManagementScopeSchema,
@@ -96,6 +97,7 @@ export const inputValidators = {
     library: skillLibraryInputSchema,
     setStatus: dashboardSkillSetStatusSchema,
     setLocalSyncPrefix: skillLocalSyncPrefixInputSchema,
+    deleteSkill: dashboardSkillDeleteSchema,
   },
   connections: {
     scopeTokenForm: connectionScopeTokenFormSchema,

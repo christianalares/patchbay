@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import {
+  dashboardSkillDeleteSchema,
   dashboardSkillSetStatusSchema,
   type SkillAccess,
   type SkillSummary,
@@ -349,6 +350,32 @@ export function createPostgresSkills(storage: PostgresDatabase) {
           throw skillUnavailable()
         }
         return saved
+      })
+    },
+    deleteSkill(authority: UserClientAuthority, input: unknown) {
+      return storage.transaction(async (db) => {
+        const { personalId, skillId, revision } = dashboardSkillDeleteSchema.parse(input)
+        await assertPersonalWorkspace(authority, personalId)
+
+        const [deleted] = await db
+          .delete(personalSkill)
+          .where(
+            and(
+              skillIdentity(authority.personalId, skillId),
+              eq(personalSkill.revision, revision),
+              eq(personalSkill.enabled, false),
+            ),
+          )
+          .returning({ skillId: personalSkill.id })
+
+        if (!deleted) {
+          throw new OperationError(
+            'SKILL_REVISION_CHANGED',
+            'The skill changed. Close this confirmation and review the current skill.',
+          )
+        }
+
+        return deleted
       })
     },
   }

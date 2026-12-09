@@ -44,7 +44,7 @@ type StatusControlProps = {
   onChange: (enabled: boolean) => void
 }
 
-export function SkillEnabledSwitch({ enabled, pending, onChange }: StatusControlProps) {
+function SkillEnabledSwitch({ enabled, pending, onChange }: StatusControlProps) {
   const labelId = useId()
   return (
     <div className="flex min-h-9 items-center gap-3 text-sm font-medium">
@@ -59,12 +59,13 @@ export function SkillEnabledSwitch({ enabled, pending, onChange }: StatusControl
   )
 }
 
-export function SkillRowStatusAction({
+export function SkillRowActions({
   name,
   enabled,
   pending,
   onChange,
-}: StatusControlProps & { name: string }) {
+  onDelete,
+}: StatusControlProps & { name: string; onDelete: () => void }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -78,7 +79,44 @@ export function SkillRowStatusAction({
         <DropdownMenuItem onClick={() => onChange(!enabled)}>
           {enabled ? 'Disable' : 'Enable'}
         </DropdownMenuItem>
+        {!enabled && <DeleteSkillMenuItem onDelete={onDelete} />}
       </DropdownMenuContent>
     </DropdownMenu>
+  )
+}
+
+export function SkillDetailActions({
+  enabled,
+  pending,
+  onChange,
+  onDelete,
+}: StatusControlProps & { onDelete: () => void }) {
+  return (
+    <>
+      <SkillEnabledSwitch enabled={enabled} pending={pending} onChange={onChange} />
+      {!enabled && (
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={<Button variant="outline" size="icon" />}
+            aria-label="Skill actions"
+            disabled={pending}
+          >
+            <Icon name="ellipsis" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DeleteSkillMenuItem onDelete={onDelete} />
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
+    </>
+  )
+}
+
+function DeleteSkillMenuItem({ onDelete }: { onDelete: () => void }) {
+  return (
+    <DropdownMenuItem variant="destructive" onClick={onDelete}>
+      <Icon name="trash" />
+      Delete…
+    </DropdownMenuItem>
   )
 }

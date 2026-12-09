@@ -104,6 +104,9 @@ export const skillSetStatusOutputSchema = skillSummarySchema
 export const dashboardSkillSetStatusSchema = skillSetStatusInputSchema.extend({
   personalId: z.uuid(),
 })
+export const dashboardSkillDeleteSchema = skillRevisionSchema.extend({
+  personalId: z.uuid(),
+})
 
 export type SkillFile = z.infer<typeof skillFileSchema>
 export type SkillAccess = z.infer<typeof skillAccessSchema>
