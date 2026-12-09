@@ -55,6 +55,8 @@ test('PostgreSQL Personal Skills save and read a complete bundle through OAuth',
     await app.claim(page)
     const personalId = new URL(page.url()).pathname.split('/').at(-1)
     await page.getByRole('link', { name: 'Skills', exact: true }).click()
+    await expect(page).toHaveURL(`${url}/skills`)
+    await page.reload()
     await expect(
       page.getByText('No skills yet. Ask your agent to create a skill in Patchbay.'),
     ).toBeVisible()
