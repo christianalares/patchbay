@@ -90,10 +90,13 @@ const getTool = skillTool(
   skillGetOutputSchema,
   'read-only',
 )
+const offerLocalSync =
+  ' After a successful save, if you can run local sync, offer to sync the local Skills directory using skills.list. Proceed only if the User accepts.'
 const createTool = skillTool(
   '70eb307c-354e-4e16-9be6-dc74bfe731e1',
   'skills.create',
-  'Save a complete skill in your Personal Workspace and return its dashboard link. Defaults to Enabled. Set enabled to false to save it as Disabled. Supply a root SKILL.md with name and description in YAML frontmatter, and all supporting files. Ask the User to resolve a name collision.',
+  'Save a complete skill in your Personal Workspace and return its dashboard link. Defaults to Enabled. Set enabled to false to save it as Disabled. Supply a root SKILL.md with name and description in YAML frontmatter, and all supporting files. Ask the User to resolve a name collision.' +
+    offerLocalSync,
   skillCreateInputSchema,
   skillCreateOutputSchema,
   'mutating',
@@ -101,7 +104,8 @@ const createTool = skillTool(
 const updateTool = skillTool(
   'c425a839-4b6a-47c0-9b7d-ac87f8239f85',
   'skills.update',
-  'Replace a Personal skill using its skillId and current revision. Supply SKILL.md and every file to keep. Change the name in SKILL.md to rename it. Ask the User to resolve name collisions. If asked to reuse the former name, call skills.create after the rename succeeds and report both outcomes.',
+  'Replace a Personal skill using its skillId and current revision. Supply SKILL.md and every file to keep. Change the name in SKILL.md to rename it. Ask the User to resolve name collisions. If asked to reuse the former name, call skills.create after the rename succeeds and report both outcomes.' +
+    offerLocalSync,
   skillUpdateInputSchema,
   skillUpdateOutputSchema,
   'mutating',

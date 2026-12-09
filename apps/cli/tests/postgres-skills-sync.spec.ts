@@ -342,24 +342,20 @@ syncBuiltinESMExports()
         .result()
       expect(interrupted.code, interrupted.stderr).toBe(1)
       expect(interrupted.stderr).toContain('SKILL_SYNC_PATH_CHANGED')
-      await expect(readFile(join(contested, '.patchbay-skills.json'))).rejects.toMatchObject({
-        code: 'ENOENT',
-      })
       const preserved = await readFile(join(contested, 'pb-memories-fixture', 'SKILL.md'), 'utf8')
       const pending = await readFile(join(contested, '.patchbay-skills-pending.json'), 'utf8')
       expect(preserved).toBe('Concurrent handwritten skill')
       expect(JSON.parse(pending)).toMatchObject({
-        version: 1,
-        before: null,
-        after: { directory: contested, installed: expect.arrayContaining(expectedOwnership) },
-        paths: expect.arrayContaining(
-          expectedOwnership.map((evidence) => ({
-            path: evidence.path,
-            before: null,
-            after: expect.objectContaining(evidence),
-          })),
-        ),
+        after: { directory: contested },
+        action: {
+          before: null,
+          after: { skillId: skill.skillId, revision: skill.revision, path: 'pb-memories-fixture' },
+        },
       })
+      const before = JSON.parse(pending).before
+      expect(before?.installed ?? []).not.toEqual(
+        expect.arrayContaining([expect.objectContaining({ skillId: skill.skillId })]),
+      )
     } finally {
       await mcp.close()
     }

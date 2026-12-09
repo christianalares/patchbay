@@ -1,158 +1,150 @@
+import { isDeepStrictEqual } from 'node:util'
 import {
   type InstalledSkill,
   installedIdentity,
-  type SkillContribution,
+  type SkillActionEvidence,
   type SkillSourceEvidence,
   type SkillSyncManifest,
-  skillSyncManifestSchema,
+  skillIdentity,
 } from './skill-sync-evidence.js'
-import { inspectPath, installedFilesMatch, type SkillInstallation } from './skill-sync-files.js'
 import type { VerifiedSkillSource } from './skill-sync-input.js'
 
-type Candidate = SkillContribution & { installationId: string }
-type Conflict = { skillId: string; path: string | null; reason: string }
+export type SkillAction = SkillActionEvidence & { contents?: Map<string, Buffer> }
+export type SkillConflict = { skillId: string; path: string | null; reason: string }
 
-function sourceBinding(source: SkillSourceEvidence) {
-  return JSON.stringify([source.installationId, source.scopeId, source.workspaceId])
+export type SourceSelection = {
+  incoming: VerifiedSkillSource[]
+  remove: Set<string>
+  rebind: Set<string>
 }
 
-function mergeSources(saved: SkillSourceEvidence[], incoming: VerifiedSkillSource[]) {
+export function selectSkillSources(saved: SkillSourceEvidence[], selection: SourceSelection) {
   const selected = new Map(saved.map((source) => [source.sourceKey, source]))
+  const removed = new Set<string>()
+  for (const key of selection.remove) {
+    const source = selected.get(key)
+    if (source) {
+      removed.add(source.installationId)
+      selected.delete(key)
+    }
+  }
+
   const accepted: VerifiedSkillSource[] = []
   const unavailable: { sourceKey: string; reason: string }[] = []
-  for (const source of incoming) {
+  for (const source of selection.incoming) {
     const evidence = { ...source.binding, entries: source.entries.map((entry) => entry.evidence) }
     const previous = selected.get(evidence.sourceKey)
-    if (previous && sourceBinding(previous) !== sourceBinding(evidence)) {
+    const changedAuthority =
+      previous &&
+      (previous.installationId !== evidence.installationId ||
+        previous.scopeId !== evidence.scopeId ||
+        previous.workspaceId !== evidence.workspaceId)
+    if (changedAuthority && !selection.rebind.has(evidence.sourceKey)) {
       unavailable.push({
         sourceKey: evidence.sourceKey,
-        reason: 'Source is bound to another Client Authorization.',
+        reason:
+          'Source is bound to another Client Authorization. Confirm a change with --rebind-source.',
       })
       continue
+    }
+
+    if (changedAuthority) {
+      removed.add(previous.installationId)
     }
     selected.set(evidence.sourceKey, evidence)
     accepted.push(source)
   }
-  return { selected: [...selected.values()], accepted, unavailable }
-}
 
-function catalogClaims(sources: SkillSourceEvidence[], available: Set<string>) {
-  const evidenceByIdentity = new Map<string, Set<string>>()
-  const identitiesByPath = new Map<string, Set<string>>()
-  for (const { installationId, sourceKey, entries } of sources) {
-    for (const entry of entries) {
-      const identity = installedIdentity(installationId, entry.skillId)
-      if (available.has(sourceKey)) {
-        const evidence = evidenceByIdentity.get(identity) ?? new Set()
-        evidence.add(JSON.stringify(entry))
-        evidenceByIdentity.set(identity, evidence)
-      }
-      if (entry.path) {
-        const owners = identitiesByPath.get(entry.path) ?? new Set()
-        owners.add(identity)
-        identitiesByPath.set(entry.path, owners)
-      }
-    }
-  }
-
-  return { evidenceByIdentity, identitiesByPath }
-}
-
-async function evaluateCandidate(
-  candidate: Candidate,
-  previous: InstalledSkill | undefined,
-  claims: ReturnType<typeof catalogClaims>,
-) {
-  const { installationId, skillId, path, files, revision } = candidate
-  const identity = installedIdentity(installationId, skillId)
-  if ((claims.evidenceByIdentity.get(identity)?.size ?? 0) > 1) {
-    return { reason: 'Configured sources disagree about this skill.' }
-  }
-  if (!path) {
-    return { reason: 'Choose a shorter prefix or a portable authored name.' }
-  }
-  if ((claims.identitiesByPath.get(path)?.size ?? 0) > 1) {
-    return { reason: 'More than one skill claims this local path.' }
-  }
-
-  if (previous) {
-    const matches = await installedFilesMatch(previous)
-    if (!matches) {
-      return { reason: 'The managed skill has local changes or is missing.' }
-    }
-    if (
-      previous.path !== path ||
-      previous.revision !== revision ||
-      JSON.stringify(previous.files) !== JSON.stringify(files)
-    ) {
-      return { reason: 'The managed skill needs reconciliation.' }
-    }
-    return { unchanged: previous }
-  }
-  if (await inspectPath(path)) {
-    return { reason: 'The local path is occupied.' }
-  }
-
-  return { install: { installationId, skillId, path, files, revision } }
-}
-
-export async function planInitialSkillSync(
-  directory: string,
-  before: SkillSyncManifest | null,
-  incoming: VerifiedSkillSource[],
-) {
-  const sources = mergeSources(before?.sources ?? [], incoming)
-  const availableKeys = new Set(sources.accepted.map(({ binding }) => binding.sourceKey))
-  const claims = catalogClaims(sources.selected, availableKeys)
-  const installed = new Map(
-    (before?.installed ?? []).map((skill) => [
-      installedIdentity(skill.installationId, skill.skillId),
-      skill,
-    ]),
-  )
-  const seen = new Set<string>()
-  const installs: SkillInstallation[] = []
-  const unchanged: InstalledSkill[] = []
-  const conflicts: Conflict[] = []
-  for (const source of sources.accepted) {
-    const { installationId } = source.binding
-    for (const { evidence: entry, contents } of source.entries) {
-      const identity = installedIdentity(installationId, entry.skillId)
-      if (seen.has(identity)) {
-        continue
-      }
-      seen.add(identity)
-
-      const candidate = await evaluateCandidate(
-        { ...entry, installationId },
-        installed.get(identity),
-        claims,
-      )
-      if (candidate.reason) {
-        conflicts.push({ skillId: entry.skillId, path: entry.path, reason: candidate.reason })
-      } else if (candidate.unchanged) {
-        unchanged.push(candidate.unchanged)
-      } else if (candidate.install) {
-        installed.set(identity, candidate.install)
-        installs.push({ evidence: candidate.install, contents })
-      }
-    }
-  }
-
-  const after = skillSyncManifestSchema.parse({
-    version: 1,
-    directory,
-    sources: sources.selected.sort((left, right) =>
+  return {
+    sources: [...selected.values()].sort((left, right) =>
       left.sourceKey.localeCompare(right.sourceKey, 'en'),
     ),
-    installed: [...installed.values()],
-  })
-  return {
-    after,
-    installs,
-    unchanged,
-    conflicts,
-    unavailable: sources.unavailable,
-    accepted: sources.accepted.length,
+    accepted,
+    removed,
+    unavailable,
   }
+}
+
+function catalogClaims(selected: ReturnType<typeof selectSkillSources>) {
+  const retained = new Set<string>()
+  const fresh = new Map<string, VerifiedSkillSource['entries']>()
+  const paths = new Map<string, Set<string>>()
+  for (const { installationId, entries } of selected.sources) {
+    for (const entry of entries) {
+      const identity = installedIdentity(installationId, entry.skillId)
+      retained.add(identity)
+      if (entry.path) {
+        const owners = paths.get(entry.path) ?? new Set()
+        owners.add(identity)
+        paths.set(entry.path, owners)
+      }
+    }
+  }
+
+  for (const source of selected.accepted) {
+    for (const entry of source.entries) {
+      const identity = installedIdentity(source.binding.installationId, entry.evidence.skillId)
+      const candidates = fresh.get(identity) ?? []
+      candidates.push(entry)
+      fresh.set(identity, candidates)
+    }
+  }
+
+  return { retained, fresh, paths }
+}
+
+export function planSkillSync(
+  before: SkillSyncManifest | null,
+  selected: ReturnType<typeof selectSkillSources>,
+) {
+  const claims = catalogClaims(selected)
+  const installed = new Map((before?.installed ?? []).map((skill) => [skillIdentity(skill), skill]))
+  const authoritativeInstallations = new Set([
+    ...selected.removed,
+    ...selected.accepted.map(({ binding }) => binding.installationId),
+  ])
+  const actions: SkillAction[] = []
+  const unchanged: InstalledSkill[] = []
+  const conflicts: SkillConflict[] = []
+  for (const [identity, skill] of installed) {
+    if (!claims.retained.has(identity) && authoritativeInstallations.has(skill.installationId)) {
+      actions.push({ before: skill, after: null })
+    }
+  }
+
+  for (const [identity, candidates] of claims.fresh) {
+    const [candidate] = candidates
+    const installationId = identity.split(':')[0]
+    if (!candidate || !installationId) {
+      continue
+    }
+
+    const { skillId, path, revision, files } = candidate.evidence
+    const previous = installed.get(identity)
+    let reason: string | undefined
+    if (candidates.some(({ evidence }) => !isDeepStrictEqual(evidence, candidate.evidence))) {
+      reason = 'Configured sources disagree about this skill.'
+    } else if (!path) {
+      reason = 'Choose a shorter prefix or a portable authored name.'
+    } else if ((claims.paths.get(path)?.size ?? 0) > 1) {
+      reason = 'More than one skill claims this local path.'
+    } else if (previous && revision < previous.revision) {
+      reason = 'Read a fresh catalog for the installed skill revision.'
+    }
+    if (reason || !path) {
+      conflicts.push({ skillId, path, reason: reason ?? 'The installed name is invalid.' })
+      continue
+    }
+
+    const after = { installationId, skillId, path, files, revision }
+    if (previous && isDeepStrictEqual(previous, after)) {
+      unchanged.push(previous)
+    } else {
+      actions.push({ before: previous ?? null, after, contents: candidate.contents })
+    }
+  }
+
+  // Retire old names before evaluating new installs that can use those paths.
+  actions.sort((left, right) => Number(right.before !== null) - Number(left.before !== null))
+  return { actions, unchanged, conflicts }
 }

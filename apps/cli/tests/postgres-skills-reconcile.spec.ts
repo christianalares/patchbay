@@ -1,0 +1,498 @@
+import {
+  lstat,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rmdir,
+  stat,
+  symlink,
+  unlink,
+  writeFile,
+} from 'node:fs/promises'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import {
+  skillCreateOutputSchema,
+  skillGetOutputSchema,
+  skillListOutputSchema,
+  skillUpdateOutputSchema,
+} from '@patchbay/contracts'
+import type { Page } from '@playwright/test'
+import { type createInstallation, expect } from './installation.js'
+import {
+  connectMcp,
+  delegate,
+  personalClient,
+  personalInstallation,
+} from './personal-mcp-fixture.js'
+import { postgresTest as test } from './postgres-installation.js'
+import {
+  callSkillTool,
+  changeSkillsAccess,
+  describeSkillTool,
+  openSkillsAccess,
+  skillFiles,
+} from './skills-fixture.js'
+
+async function skillSyncFixture(
+  page: Page,
+  installation: Awaited<ReturnType<typeof createInstallation>>,
+  cleanup: AsyncDisposableStack,
+) {
+  await installation.advanceClock(0)
+  const app = await personalInstallation(installation)
+  cleanup.defer(app.close)
+  const clientName = 'Skills Reconciliation Client'
+  const client = await personalClient(installation.url, clientName)
+  cleanup.defer(client.close)
+  await app.claim(page)
+  const resource = `${installation.url}/mcp`
+  const tokens = await delegate(page, client, resource)
+  const mcp = await connectMcp(resource, tokens.access_token)
+  cleanup.defer(() => mcp.close())
+  await openSkillsAccess(page, installation.url, clientName)
+  await changeSkillsAccess(page, 'Write')
+
+  const create = await describeSkillTool(mcp, 'skills.create')
+  const update = await describeSkillTool(mcp, 'skills.update', 'mutating')
+  const list = await describeSkillTool(mcp, 'skills.list')
+  const get = await describeSkillTool(mcp, 'skills.get')
+  const created = await callSkillTool(mcp, create, { files: skillFiles })
+  const skill = skillCreateOutputSchema.parse(created)
+  const home = join(installation.directory, 'home')
+  await mkdir(home)
+  const exchange = await mkdtemp(join(installation.directory, 'skills-input-'))
+  const input = join(exchange, 'catalog.json')
+
+  async function catalog(connection = mcp, sourceKey = 'codex:patchbay') {
+    const listed = await callSkillTool(connection, list)
+    const result = skillListOutputSchema.parse(listed)
+    expect(result.complete).toBe(true)
+    const bundles = []
+    for (const { skillId, revision } of result.entries) {
+      const bundle = await callSkillTool(connection, get, { skillId, revision })
+      bundles.push(skillGetOutputSchema.parse(bundle))
+    }
+    return { sourceKey, pages: [{ requestCursor: null, result }], bundles }
+  }
+
+  async function sync(
+    directory: string,
+    sources: unknown[],
+    options: string[] = [],
+    nodeOptions = '',
+  ) {
+    await writeFile(input, JSON.stringify({ version: 1, sources }), { mode: 0o600 })
+    return installation
+      .launch(
+        ['skills', 'sync', '--from', input, '--directory', directory, ...options],
+        false,
+        undefined,
+        {
+          HOME: home,
+          NODE_OPTIONS: nodeOptions,
+        },
+      )
+      .result()
+  }
+
+  return { mcp, tokens, resource, clientName, create, update, skill, catalog, sync }
+}
+
+test('a complete OAuth Skills catalog reconciles revisions of the same installed skill', async ({
+  page,
+  installation,
+}) => {
+  test.setTimeout(90_000)
+  await using cleanup = new AsyncDisposableStack()
+  const {
+    mcp,
+    tokens,
+    resource,
+    clientName,
+    create,
+    update,
+    skill,
+    catalog,
+    sync: runSync,
+  } = await skillSyncFixture(page, installation, cleanup)
+  const directory = join(installation.directory, 'user-skills')
+  const sync = (sources: unknown[], options?: string[]) => runSync(directory, sources, options)
+
+  const firstCatalog = await catalog()
+  const firstSync = await sync([firstCatalog])
+  expect(firstSync.code, firstSync.stderr || firstSync.stdout).toBe(0)
+  const localSkill = join(directory, 'memories-fixture')
+  const original = await readFile(join(localSkill, 'SKILL.md'), 'utf8')
+  expect(original).toContain('Keep this text.')
+  const manifestPath = join(directory, '.patchbay-skills.json')
+  const before = await readFile(manifestPath, 'utf8')
+
+  const changedFiles = [
+    {
+      path: 'SKILL.md',
+      encoding: 'utf-8',
+      content:
+        '---\nname: memories-fixture\ndescription: Save a fixture note.\n---\nKeep this revision.\n',
+    },
+    { path: 'notes/data.bin', encoding: 'base64', content: 'AP8NCg==' },
+  ]
+  const updated = await callSkillTool(mcp, update, {
+    skillId: skill.skillId,
+    revision: skill.revision,
+    files: changedFiles,
+  })
+  const revision = skillUpdateOutputSchema.parse(updated)
+  expect(revision).toMatchObject({ skillId: skill.skillId, revision: 2 })
+  await test.step('the fixture declines the release-owned sync offer', async () => {
+    for (const { description } of [create, update]) {
+      expect(description).toMatch(/if you can run local sync/i)
+      expect(description).toMatch(/offer to sync/i)
+      expect(description).toMatch(/only if the User accepts/i)
+    }
+    await expect(
+      callSkillTool(mcp, update, {
+        skillId: skill.skillId,
+        revision: skill.revision,
+        files: changedFiles,
+      }),
+    ).rejects.toMatchObject({ data: { code: 'SKILL_REVISION_CHANGED' } })
+    const unrefreshed = await readFile(join(localSkill, 'SKILL.md'), 'utf8')
+    const saved = await readFile(manifestPath, 'utf8')
+    expect(unrefreshed).toBe(original)
+    expect(saved).toBe(before)
+  })
+  const changedCatalog = await catalog()
+  const changedSync = await sync([changedCatalog])
+  expect(changedSync.code, changedSync.stderr || changedSync.stdout).toBe(0)
+  const installed = await readFile(join(localSkill, 'SKILL.md'), 'utf8')
+  const supporting = await readFile(join(localSkill, 'notes/data.bin'))
+  expect(installed).toContain('Keep this revision.')
+  expect(supporting).toEqual(Buffer.from([0, 255, 13, 10]))
+  await expect(readFile(join(localSkill, 'agents/openai.yaml'))).rejects.toMatchObject({
+    code: 'ENOENT',
+  })
+  const manifest = await readFile(manifestPath, 'utf8')
+  expect(JSON.parse(manifest).installed).toEqual([
+    expect.objectContaining({ skillId: skill.skillId, revision: 2, path: 'memories-fixture' }),
+  ])
+
+  const setStatus = await describeSkillTool(mcp, 'skills.set_status', 'mutating')
+  const identity = {
+    skillId: skill.skillId,
+    installationId: changedCatalog.bundles[0]?.installationId,
+  }
+  const renamedFiles = changedFiles.map((file) => ({
+    ...file,
+    content: file.content.replace('name: memories-fixture', 'name: refreshed-fixture'),
+  }))
+  const renamedPath = join(directory, 'pb-refreshed-fixture')
+  const renamedFile = join(renamedPath, 'SKILL.md')
+  const handwritten = 'Handwritten local skill\n'
+
+  await test.step('a rename preserves locally edited and occupied paths until both are safe', async () => {
+    await callSkillTool(mcp, update, { skillId: skill.skillId, revision: 2, files: renamedFiles })
+    await page.goto(skill.dashboardUrl)
+    const prefix = page.getByRole('textbox', { name: 'Local sync prefix' })
+    await prefix.fill('pb')
+    await page.getByRole('button', { name: 'Save prefix' }).click()
+    await expect(page.getByText('pb-refreshed-fixture', { exact: true })).toBeVisible()
+    const renamed = await catalog()
+    expect(renamed.bundles).toMatchObject([{ ...identity, name: 'refreshed-fixture', revision: 3 }])
+    await mkdir(renamedPath)
+    await writeFile(renamedFile, handwritten)
+    const editedPath = join(localSkill, 'notes/data.bin')
+    await writeFile(editedPath, 'local edit')
+    const edited = await sync([renamed])
+    expect(edited.code).toBe(1)
+    expect(JSON.parse(edited.stdout).conflicts).toMatchObject([{ path: 'memories-fixture' }])
+    const preservedSupporting = await readFile(editedPath, 'utf8')
+    const editedManifest = await readFile(manifestPath, 'utf8')
+    expect(preservedSupporting).toBe('local edit')
+    expect(JSON.parse(editedManifest).installed).toEqual(JSON.parse(manifest).installed)
+    await writeFile(editedPath, supporting)
+
+    const occupied = await sync([renamed])
+    expect(occupied.code).toBe(1)
+    expect(JSON.parse(occupied.stdout).conflicts).toMatchObject([{ path: 'pb-refreshed-fixture' }])
+    const occupiedFile = await readFile(renamedFile, 'utf8')
+    expect(occupiedFile).toBe(handwritten)
+    const localEntries = await readdir(localSkill)
+    expect(localEntries.sort()).toEqual(['SKILL.md', 'notes'])
+    await unlink(renamedFile)
+    await rmdir(renamedPath)
+
+    const renamedSync = await sync([renamed])
+    expect(renamedSync.code, renamedSync.stderr || renamedSync.stdout).toBe(0)
+    await expect(stat(localSkill)).rejects.toMatchObject({ code: 'ENOENT' })
+    const loaderName = await readFile(renamedFile, 'utf8')
+    expect(loaderName).toContain('name: pb-refreshed-fixture')
+    const renamedManifest = await readFile(manifestPath, 'utf8')
+    expect(JSON.parse(renamedManifest).installed).toMatchObject([
+      { ...identity, path: 'pb-refreshed-fixture', revision: 3 },
+    ])
+  })
+
+  await test.step('an omitted, unavailable, incomplete or expired source retains its last contribution', async () => {
+    const last = await catalog()
+    const snapshots = () =>
+      Promise.all(
+        [manifestPath, renamedFile].map(async (path) => {
+          const info = await stat(path)
+          const contents = await readFile(path, 'utf8')
+          return { mtime: info.mtimeMs, contents }
+        }),
+      )
+    const saved = await snapshots()
+    const omitted = await sync([])
+    expect(omitted.code).toBe(0)
+    await openSkillsAccess(page, installation.url, clientName)
+    await changeSkillsAccess(page, 'No access')
+    await expect(catalog()).rejects.toMatchObject({ data: { code: 'TOOL_UNAVAILABLE' } })
+    const unavailable = { sourceKey: last.sourceKey, unavailable: true }
+    const incomplete = { ...last, bundles: [] }
+    for (const attempt of [unavailable, incomplete]) {
+      const refused = await sync([attempt])
+      expect(refused.code, refused.stderr).toBe(1)
+      expect(JSON.parse(refused.stdout).unavailable).toMatchObject([{ sourceKey: last.sourceKey }])
+    }
+    await changeSkillsAccess(page, 'Write')
+    await installation.advanceClock(tokens.expires_in * 1000 + 1_000)
+    const expired = await fetch(resource, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${tokens.access_token}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+    })
+    expect(expired.status).toBe(401)
+    const expiredSync = await sync([unavailable])
+    expect(expiredSync.code, expiredSync.stderr).toBe(1)
+    await installation.advanceClock(-(tokens.expires_in * 1000 + 1_000))
+    const same = await sync([last])
+    expect(same.code, same.stderr || same.stdout).toBe(0)
+    const after = await snapshots()
+    expect(after).toEqual(saved)
+  })
+
+  await test.step('complete authorized empty catalogs withdraw disabled and deleted copies', async () => {
+    await callSkillTool(mcp, setStatus, { skillId: skill.skillId, revision: 3, enabled: false })
+    const disabled = await catalog()
+    expect(disabled.bundles).toEqual([])
+    const withdrawn = await sync([disabled])
+    expect(withdrawn.code, withdrawn.stderr || withdrawn.stdout).toBe(0)
+    expect(JSON.parse(withdrawn.stdout).removed).toMatchObject([{ ...identity, revision: 3 }])
+    await expect(stat(renamedPath)).rejects.toMatchObject({ code: 'ENOENT' })
+    await callSkillTool(mcp, setStatus, { skillId: skill.skillId, revision: 4, enabled: true })
+    const reenabled = await catalog()
+    const returned = await sync([reenabled])
+    expect(returned.code, returned.stderr || returned.stdout).toBe(0)
+    expect(JSON.parse(returned.stdout).installed).toMatchObject([{ ...identity, revision: 5 }])
+
+    await page.goto(skill.dashboardUrl)
+    const enabled = page.getByRole('switch', { name: 'Enabled' })
+    await enabled.click()
+    await expect(enabled).toHaveAttribute('aria-checked', 'false')
+    await page.getByRole('button', { name: 'Skill actions', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'Delete…' }).click()
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Delete skill' }).click()
+    await expect(page).toHaveURL(`${installation.url}/skills?status=disabled`)
+    const deleted = await catalog()
+    expect(deleted.bundles).toEqual([])
+    const removed = await sync([deleted])
+    expect(removed.code, removed.stderr || removed.stdout).toBe(0)
+    await expect(stat(renamedPath)).rejects.toMatchObject({ code: 'ENOENT' })
+    const finalManifest = await readFile(manifestPath, 'utf8')
+    expect(JSON.parse(finalManifest)).toMatchObject({ installed: [], sources: [{ entries: [] }] })
+  })
+
+  await test.step('source removal and rebinding require explicit authority', async () => {
+    const saved = await callSkillTool(mcp, create, { files: skillFiles })
+    const replacement = skillCreateOutputSchema.parse(saved)
+    const primary = await catalog()
+    const primarySync = await sync([primary])
+    expect(primarySync.code, primarySync.stderr || primarySync.stdout).toBe(0)
+    const primaryPath = join(directory, 'pb-memories-fixture', 'SKILL.md')
+
+    const alternateName = 'Alternate Skills Client'
+    const alternateClient = await personalClient(installation.url, alternateName)
+    cleanup.defer(alternateClient.close)
+    const alternateTokens = await delegate(page, alternateClient, resource)
+    const alternate = await connectMcp(resource, alternateTokens.access_token)
+    cleanup.defer(() => alternate.close())
+    await openSkillsAccess(page, installation.url, alternateName)
+    await changeSkillsAccess(page, 'Read')
+    const changedAuthority = await catalog(alternate)
+    expect(changedAuthority.bundles[0]?.scopeId).not.toBe(primary.bundles[0]?.scopeId)
+    const rejected = await sync([changedAuthority])
+    expect(rejected.code, rejected.stderr).toBe(1)
+    const retained = await readFile(manifestPath, 'utf8')
+    expect(JSON.parse(retained).sources).toMatchObject([{ scopeId: primary.bundles[0]?.scopeId }])
+
+    const rebound = await sync([changedAuthority], ['--rebind-source', primary.sourceKey])
+    expect(rebound.code, rebound.stderr || rebound.stdout).toBe(0)
+    const reboundManifest = await readFile(manifestPath, 'utf8')
+    expect(JSON.parse(reboundManifest)).toMatchObject({
+      installed: [{ skillId: replacement.skillId }],
+      sources: [{ scopeId: changedAuthority.bundles[0]?.scopeId }],
+    })
+
+    const otherKey = 'codex:another-entry'
+    const sameSkill = await catalog(mcp, otherKey)
+    const withBoth = await sync([sameSkill])
+    expect(withBoth.code, withBoth.stderr || withBoth.stdout).toBe(0)
+    const stillContributed = await sync([], ['--remove-source', primary.sourceKey])
+    expect(stillContributed.code, stillContributed.stderr).toBe(0)
+    const loader = await readFile(primaryPath, 'utf8')
+    expect(loader).toContain('name: pb-memories-fixture')
+    const noSources = await sync([], ['--remove-source', otherKey])
+    expect(noSources.code, noSources.stderr).toBe(0)
+    await expect(stat(primaryPath)).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+})
+
+test('a later CLI sync recovers a killed rename and preserves conflicting local observations', async ({
+  page,
+  installation,
+}) => {
+  test.setTimeout(90_000)
+  await using cleanup = new AsyncDisposableStack()
+  const { mcp, update, skill, catalog, sync } = await skillSyncFixture(page, installation, cleanup)
+  const before = await catalog()
+  const oldName = 'memories-fixture'
+  const newName = 'recovered-fixture'
+  const oldFile = join(oldName, 'SKILL.md')
+  const newFile = join(newName, 'SKILL.md')
+  const manifestName = '.patchbay-skills.json'
+  const journalName = '.patchbay-skills-pending.json'
+  const applied = join(installation.directory, 'applied')
+  const resumable = join(installation.directory, 'resumable')
+  const conflicting = join(installation.directory, 'conflicting')
+  const committed = join(installation.directory, 'committed')
+  for (const root of [applied, resumable, conflicting, committed]) {
+    const initialized = await sync(root, [before])
+    expect(initialized.code, initialized.stderr || initialized.stdout).toBe(0)
+  }
+
+  const files = skillFiles.map((file) => ({
+    ...file,
+    content: file.content.replace('name: memories-fixture', 'name: recovered-fixture'),
+  }))
+  await callSkillTool(mcp, update, { skillId: skill.skillId, revision: skill.revision, files })
+  const after = await catalog()
+  const unavailable = { sourceKey: before.sourceKey, unavailable: true }
+
+  async function crash(
+    root: string,
+    when: 'files-published' | 'old-path-retired' | 'manifest-published',
+  ) {
+    const file = join(installation.directory, `${when}.mjs`)
+    await writeFile(
+      file,
+      `
+import fs from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
+const rename = fs.renameSync
+fs.renameSync = (from, to) => {
+  const touchesManifest = to === ${JSON.stringify(manifestName)}
+  if (${JSON.stringify(when)} === 'files-published' && touchesManifest) {
+    process.kill(process.pid, 'SIGKILL')
+  }
+  const result = rename(from, to)
+  if ((${JSON.stringify(when)} === 'old-path-retired' && from === ${JSON.stringify(oldName)}) ||
+      (${JSON.stringify(when)} === 'manifest-published' && touchesManifest)) {
+    process.kill(process.pid, 'SIGKILL')
+  }
+  return result
+}
+syncBuiltinESMExports()
+`,
+    )
+    const killed = await sync(root, [after], [], `--import ${pathToFileURL(file).href}`)
+    expect(killed.signal, killed.stderr || killed.stdout).toBe('SIGKILL')
+    const lock = await lstat(join(root, '.patchbay-skills.lock'))
+    expect(lock.isDirectory()).toBe(true)
+  }
+
+  async function expectRecovered(root: string) {
+    const ownership = await readFile(join(root, manifestName), 'utf8')
+    expect(JSON.parse(ownership).installed).toMatchObject([
+      { skillId: skill.skillId, revision: 2, path: newName },
+    ])
+    const files = await readdir(root)
+    expect(files.sort()).toEqual([manifestName, newName])
+    const supportingFile = await readFile(join(root, newName, 'agents/openai.yaml'), 'utf8')
+    expect(supportingFile).toBe('interface:\n  display_name: Fixture memories\n')
+  }
+
+  await test.step('the applied rename commits ownership without rewriting the bundle', async () => {
+    const path = join(applied, newFile)
+    const previous = await readFile(join(applied, manifestName), 'utf8')
+    await crash(applied, 'files-published')
+    await expect(stat(join(applied, oldFile))).rejects.toMatchObject({ code: 'ENOENT' })
+    const published = await stat(path)
+    const uncommitted = await readFile(join(applied, manifestName), 'utf8')
+    expect(uncommitted).toBe(previous)
+    const recovered = await sync(applied, [after])
+    expect(recovered.code, recovered.stderr || recovered.stdout).toBe(0)
+    const recoveredFile = await stat(path)
+    expect(recoveredFile.mtimeMs).toBe(published.mtimeMs)
+    await expectRecovered(applied)
+  })
+
+  await test.step('a half-applied rename needs matching fresh catalog evidence to resume', async () => {
+    const previous = await readFile(join(resumable, manifestName), 'utf8')
+    await crash(resumable, 'old-path-retired')
+    const missing = await sync(resumable, [unavailable])
+    expect(missing.code, missing.stderr).toBe(1)
+    expect(missing.stderr).toContain('SKILL_SYNC_PENDING')
+    await expect(stat(join(resumable, newFile))).rejects.toMatchObject({ code: 'ENOENT' })
+    const uncommitted = await readFile(join(resumable, manifestName), 'utf8')
+    expect(uncommitted).toBe(previous)
+    const recovered = await sync(resumable, [after])
+    expect(recovered.code, recovered.stderr || recovered.stdout).toBe(0)
+    await expectRecovered(resumable)
+  })
+
+  await test.step('the committed rename cleans up without rewriting the manifest', async () => {
+    await crash(committed, 'manifest-published')
+    const path = join(committed, manifestName)
+    const published = await stat(path)
+    const recovered = await sync(committed, [after])
+    expect(recovered.code, recovered.stderr || recovered.stdout).toBe(0)
+    const recoveredFile = await stat(path)
+    expect(recoveredFile.mtimeMs).toBe(published.mtimeMs)
+    await expectRecovered(committed)
+  })
+
+  await test.step('pending evidence cannot adopt an occupied path or traverse unchecked paths', async () => {
+    await crash(conflicting, 'old-path-retired')
+    const outside = join(installation.directory, 'outside-skills')
+    const link = join(conflicting, newName)
+    const note = join(outside, 'SKILL.md')
+    await mkdir(outside)
+    await writeFile(note, 'Outside the selected root')
+    await symlink(outside, link, 'dir')
+    const journalPath = join(conflicting, journalName)
+    const pending = await readFile(journalPath, 'utf8')
+    const conflict = await sync(conflicting, [after])
+    expect(conflict.code, conflict.stderr).toBe(1)
+    expect(conflict.stderr).toContain('SKILL_SYNC_PENDING_CONFLICT')
+    const preservedLink = await lstat(link)
+    const preservedNote = await readFile(note, 'utf8')
+    const preservedJournal = await readFile(journalPath, 'utf8')
+    expect(preservedLink.isSymbolicLink()).toBe(true)
+    expect(preservedNote).toBe('Outside the selected root')
+    expect(preservedJournal).toBe(pending)
+    const unsafe = pending.replaceAll('agents/openai.yaml', '../outside-skills/SKILL.md')
+    expect(unsafe).not.toBe(pending)
+    await writeFile(journalPath, unsafe)
+    const rejected = await sync(conflicting, [after])
+    expect(rejected.code, rejected.stderr).toBe(1)
+    expect(rejected.stderr).toContain('pending Skills evidence is invalid')
+    const finalNote = await readFile(note, 'utf8')
+    expect(finalNote).toBe(preservedNote)
+  })
+})

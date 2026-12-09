@@ -7,7 +7,7 @@ import { defaultServerPort } from '@patchbay/services'
 import { isOperationError, OperationError, tryCatch } from '@patchbay/utils'
 import { backupCommand } from './backup-command.js'
 import { operatorCommand } from './operator-command.js'
-import { skillSyncCommand } from './skill-sync-command.js'
+import { skillSyncCommand, skillSyncUsage } from './skill-sync-command.js'
 
 async function main() {
   const [command, ...args] = process.argv.slice(2)
@@ -21,7 +21,7 @@ async function main() {
 
   patchbay serve [--host HOST] [--port PORT] [--origin URL] [--mcp-origin URL --mcp-port PORT]
   patchbay status [--url URL] [--json]
-  patchbay skills sync --from FILE [--directory ABSOLUTE_DIRECTORY]
+  ${skillSyncUsage}
   patchbay operator setup [--output PRIVATE_FILE] [--json]
   patchbay operator signup --public-signup on|off [--json]
   patchbay backup export --output NEW_FILE [--origin URL] [--backup-secret-stdin|--backup-secret-file PATH]

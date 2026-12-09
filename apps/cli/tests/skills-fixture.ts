@@ -74,11 +74,11 @@ export async function describeSkillTool(
       value: expectedClassification,
     },
   })
-  const { definitionFingerprint } = z
-    .object({ definitionFingerprint: z.string() })
+  const { definitionFingerprint, description } = z
+    .object({ definitionFingerprint: z.string(), description: z.string() })
     .parse(result.structuredContent)
 
-  return { connectionId, toolId, definitionFingerprint }
+  return { connectionId, toolId, definitionFingerprint, description }
 }
 
 export async function callSkillTool(
@@ -86,9 +86,10 @@ export async function callSkillTool(
   target: Awaited<ReturnType<typeof describeSkillTool>>,
   args: Record<string, unknown> = {},
 ) {
+  const { connectionId, toolId, definitionFingerprint } = target
   const result = await mcp.callTool({
     name: 'patchbay.call',
-    arguments: { ...target, arguments: args },
+    arguments: { connectionId, toolId, definitionFingerprint, arguments: args },
   })
   return result.structuredContent
 }

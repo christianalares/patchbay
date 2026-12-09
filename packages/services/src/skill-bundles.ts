@@ -55,6 +55,16 @@ function checkedPath(path: string, entries: Map<string, 'file' | 'directory'>) {
   }
 }
 
+export function validateSkillBundlePaths(paths: string[]) {
+  const entries = new Map<string, 'file' | 'directory'>()
+  for (const path of paths) {
+    checkedPath(path, entries)
+  }
+  if (entries.get(skillRootFile) !== 'file') {
+    throw invalidBundle('Include one UTF-8 SKILL.md at the root of the skill bundle.')
+  }
+}
+
 function decodeFile({ encoding, content }: SkillFile) {
   const bytes = Buffer.from(content, encoding === 'utf-8' ? 'utf8' : 'base64')
   if (encoding === 'utf-8' ? /\p{Cs}/u.test(content) : bytes.toString('base64') !== content) {
@@ -130,11 +140,10 @@ function parseFrontmatter(source: string) {
 }
 
 async function parseSkillBundle(files: SkillFile[]) {
-  const entries = new Map<string, 'file' | 'directory'>()
+  validateSkillBundlePaths(files.map(({ path }) => path))
   let source: string | undefined
   let total = 0
   const stored = files.map((file) => {
-    checkedPath(file.path, entries)
     const bytes = decodeFile(file)
     total += bytes.byteLength
     if (total > skillBundleByteLimit) {

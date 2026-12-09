@@ -61,7 +61,7 @@ export async function joinGrantStudio(
 }
 
 export async function assertToolDenied(mcp: Client, target: Awaited<ReturnType<typeof findTool>>) {
-  const { connectionId, toolId } = target
+  const { connectionId, toolId, definitionFingerprint } = target
   await expect(
     mcp.callTool({
       name: 'patchbay.describe',
@@ -71,7 +71,7 @@ export async function assertToolDenied(mcp: Client, target: Awaited<ReturnType<t
   await expect(
     mcp.callTool({
       name: 'patchbay.call',
-      arguments: { ...target, arguments: {} },
+      arguments: { connectionId, toolId, definitionFingerprint, arguments: {} },
     }),
   ).rejects.toMatchObject({ data: { code: 'TOOL_UNAVAILABLE' } })
 }
