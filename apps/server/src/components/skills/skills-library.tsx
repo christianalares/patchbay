@@ -16,7 +16,7 @@ import { Badge } from '../ui/badge'
 import { Button, buttonVariants } from '../ui/button'
 import { Collapsible, CollapsibleTrigger } from '../ui/collapsible'
 import { DeleteSkillDialog } from './delete-skill-dialog'
-import { SkillFileTree, SkillTreeChevron, SkillTreePanel } from './skill-file-tree'
+import { SkillFileTree, SkillTreePanel } from './skill-file-tree'
 import { SkillDetailActions, SkillRowActions } from './skill-status-controls'
 
 type LibrarySkill = QueryOutput['skills']['library']['skills'][number]
@@ -144,53 +144,56 @@ function SkillsLibraryContent({
                 onOpenChange={setTreeExpanded}
               >
                 <div className="flex min-w-0 items-center gap-1">
-                  {active && (
-                    <CollapsibleTrigger
-                      render={<Button variant="ghost" size="icon-xs" />}
-                      className="group cursor-pointer bg-transparent! text-muted-foreground"
-                      aria-label={`${expanded ? 'Collapse' : 'Expand'} ${skill.displayName}`}
-                    >
-                      <SkillTreeChevron />
-                    </CollapsibleTrigger>
-                  )}
-                  <Link
-                    to="/skills/$skillId"
-                    params={{ skillId: skill.skillId }}
-                    aria-current={active ? 'page' : undefined}
-                    aria-expanded={expanded}
-                    aria-label={skill.enabled ? skill.displayName : `${skill.displayName} Disabled`}
-                    title={skill.displayName}
-                    className={buttonVariants({
-                      variant: 'ghost',
-                      size: 'sm',
-                      className: cn(
-                        'min-w-0 flex-1 justify-start gap-2 px-2 font-normal aria-current:bg-sidebar-accent aria-current:font-medium',
-                        !skill.enabled &&
-                          'text-muted-foreground hover:text-muted-foreground aria-expanded:text-muted-foreground',
-                      ),
-                    })}
-                    onClick={() => {
-                      if (active) {
-                        setFilePath(skillRootFile)
-                        setTreeExpanded(true)
-                      }
-                    }}
-                  >
-                    <Icon
-                      name={expanded ? 'folderOpen' : 'folder'}
-                      className="text-muted-foreground"
-                    />
-                    {localSyncPrefix && skill.localSyncName ? (
-                      <span className="flex min-w-0 items-center gap-0.5">
-                        <Badge variant="outline" className="min-w-0 shrink text-current">
-                          <span className="truncate">{localSyncPrefix}</span>
-                        </Badge>
-                        <span className="truncate">-{skill.name}</span>
-                      </span>
-                    ) : (
-                      <span className="truncate">{skill.displayName}</span>
+                  <div
+                    className={cn(
+                      'flex min-w-0 flex-1 items-center rounded-md',
+                      active && 'bg-sidebar-accent',
                     )}
-                  </Link>
+                  >
+                    {active && (
+                      <CollapsibleTrigger
+                        render={<Button variant="link" size="icon-sm" />}
+                        className="cursor-pointer rounded-r-none text-muted-foreground hover:text-foreground"
+                        aria-label={`${expanded ? 'Collapse' : 'Expand'} ${skill.displayName}`}
+                      >
+                        <Icon name={expanded ? 'folderOpen' : 'folder'} />
+                      </CollapsibleTrigger>
+                    )}
+                    <Link
+                      to="/skills/$skillId"
+                      params={{ skillId: skill.skillId }}
+                      aria-current={active ? 'page' : undefined}
+                      aria-expanded={expanded}
+                      aria-label={
+                        skill.enabled ? skill.displayName : `${skill.displayName} Disabled`
+                      }
+                      title={skill.displayName}
+                      className={cn(
+                        buttonVariants({ variant: active ? 'link' : 'ghost', size: 'sm' }),
+                        'min-w-0 flex-1 justify-start gap-2 px-2 font-normal text-foreground',
+                        active && 'rounded-l-none pl-0 font-medium hover:no-underline',
+                        !skill.enabled &&
+                          'text-foreground/85 hover:text-foreground/85 aria-expanded:text-foreground/85',
+                      )}
+                      onClick={() => {
+                        if (active) {
+                          setFilePath(skillRootFile)
+                          setTreeExpanded(true)
+                        }
+                      }}
+                    >
+                      {!active && <Icon name="folder" className="text-muted-foreground" />}
+                      <span className="truncate">
+                        {localSyncPrefix && skill.localSyncName ? (
+                          <>
+                            <span className="opacity-85">{localSyncPrefix}</span>-{skill.name}
+                          </>
+                        ) : (
+                          skill.displayName
+                        )}
+                      </span>
+                    </Link>
+                  </div>
                   <SkillRowActions
                     name={skill.displayName}
                     enabled={skill.enabled}

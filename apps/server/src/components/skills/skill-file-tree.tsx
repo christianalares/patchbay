@@ -57,15 +57,6 @@ export function SkillTreePanel({ children }: { children: ReactNode }) {
   )
 }
 
-export function SkillTreeChevron() {
-  return (
-    <Icon
-      name="chevronRight"
-      className="transition-transform duration-200 group-aria-expanded:rotate-90 motion-reduce:transition-none"
-    />
-  )
-}
-
 function SkillFileEntries({
   folder,
   directory,
@@ -97,17 +88,14 @@ function SkillFileEntries({
           <li key={name}>
             <Collapsible defaultOpen>
               <CollapsibleTrigger
-                className={cn(
-                  'group',
-                  treeItemClass,
-                  selected.startsWith(path) && 'text-foreground',
+                className={cn(treeItemClass, selected.startsWith(path) && 'text-foreground')}
+                render={(props, { open }) => (
+                  <Button {...props} variant="link" size="sm">
+                    <Icon name={open ? 'folderOpen' : 'folder'} />
+                    <span className="truncate">{name}</span>
+                  </Button>
                 )}
-                render={<Button variant="link" size="sm" />}
-              >
-                <SkillTreeChevron />
-                <Icon name="folder" />
-                <span className="truncate">{name}</span>
-              </CollapsibleTrigger>
+              />
               <SkillTreePanel>
                 <SkillFileEntries
                   folder={nested}
