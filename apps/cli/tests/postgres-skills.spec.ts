@@ -167,8 +167,17 @@ test('PostgreSQL Personal Skills save and read a complete bundle through OAuth',
       await expect(viewer.locator('code')).toContainText('display_name: "memories-fixture"')
       await expect(openAiFile).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
       await viewer.getByRole('heading', { name: 'openai.yaml' }).hover()
-      const selectedColor = await openAiFile.evaluate((file) => getComputedStyle(file).color)
-      await expect(agents).toHaveCSS('color', selectedColor)
+      const unselectedFile = tree.getByRole('button', { name: 'SKILL.md', exact: true })
+      await expect
+        .poll(async () => {
+          const [folderColor, selectedColor, unselectedColor] = await Promise.all([
+            agents.evaluate((element) => getComputedStyle(element).color),
+            openAiFile.evaluate((element) => getComputedStyle(element).color),
+            unselectedFile.evaluate((element) => getComputedStyle(element).color),
+          ])
+          return folderColor === selectedColor && selectedColor !== unselectedColor
+        })
+        .toBe(true)
       await agents.click()
       await expect(openAiFile).toBeHidden()
       await agents.click()

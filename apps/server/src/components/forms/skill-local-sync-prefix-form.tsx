@@ -45,7 +45,12 @@ export function SkillLocalSyncPrefixForm({
             >
               <Icon name="info" />
             </PopoverTrigger>
-            <PopoverContent align="end" aria-label="Skill prefix">
+            <PopoverContent
+              side="right"
+              align="start"
+              initialFocus={false}
+              aria-label="Skill prefix"
+            >
               <PopoverDescription>
                 The prefix goes before every skill name when you sync. For example, with{' '}
                 <code>pb</code>, <code>memories</code> becomes <code>pb-memories</code>. Leave it

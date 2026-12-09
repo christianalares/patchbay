@@ -92,6 +92,7 @@ function SkillFileEntries({
       })}
       {[...folder.folders].map(([name, nested]) => {
         const path = `${directory}${name}/`
+
         return (
           <li key={name}>
             <Collapsible defaultOpen>

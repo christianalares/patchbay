@@ -18,6 +18,7 @@ type StatusControlProps = {
 
 function SkillEnabledSwitch({ enabled, pending, onChange }: StatusControlProps) {
   const switchId = useId()
+
   return (
     <div className="flex min-h-9 items-center gap-3 text-sm font-medium">
       <Label htmlFor={switchId} className={pending ? 'cursor-wait' : 'cursor-pointer'}>
@@ -25,6 +26,7 @@ function SkillEnabledSwitch({ enabled, pending, onChange }: StatusControlProps) 
       </Label>
       <Switch
         id={switchId}
+        aria-label="Enabled or Disabled"
         nativeButton
         render={<button type="button" />}
         checked={enabled}
@@ -47,7 +49,7 @@ export function SkillRowActions({
     <DropdownMenu>
       <DropdownMenuTrigger
         render={<Button variant="ghost" size="icon-sm" />}
-        aria-label={`Actions for ${name}`}
+        aria-label={`Actions for ${name}${enabled ? '' : ' (disabled)'}`}
         disabled={pending}
       >
         <Icon name="ellipsis" />

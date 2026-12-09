@@ -67,7 +67,7 @@ test('PostgreSQL Skills confirm deletion of enabled and disabled bundles', async
   const confirm = dialog.getByRole('button', { name: 'Delete skill' })
   const missingSkill = { code: -32602, data: { code: 'TOOL_UNAVAILABLE' } }
   const prefix = page.getByLabel('Prefix', { exact: true })
-  const statusSwitch = page.getByRole('switch', { name: /^(Enabled|Disabled)$/ })
+  const statusSwitch = page.getByRole('switch', { name: 'Enabled or Disabled' })
 
   async function openDelete(actions = headerActions) {
     await expect(actions).toBeVisible()
@@ -82,7 +82,7 @@ test('PostgreSQL Skills confirm deletion of enabled and disabled bundles', async
   await supportingFile.click()
   await openDelete()
   await expect(dialog).toHaveAccessibleDescription(
-    `This permanently deletes the entire ${selected.name} skill bundle and all its files from your Personal Workspace.`,
+    `This permanently deletes the disabled ${selected.name} skill bundle and all its files from your Personal Workspace.`,
   )
   await expect(cancel).toBeFocused()
   await cancel.click()
@@ -198,6 +198,9 @@ test('PostgreSQL Skills confirm deletion of enabled and disabled bundles', async
   const enabledBundle = await callSkillTool(mcp, get, enabledTarget)
   expect(enabledBundle).toMatchObject({ ...enabledTarget, enabled: true, files: skillFiles })
   await openDelete()
+  await expect(dialog).toHaveAccessibleDescription(
+    `This permanently deletes the enabled ${selected.name} skill bundle and all its files from your Personal Workspace.`,
+  )
   await confirm.click()
   await expect(page).toHaveURL(`${url}/skills`)
   await expect(page.getByText('No skills yet.', { exact: false })).toBeVisible()

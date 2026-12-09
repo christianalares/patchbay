@@ -22,6 +22,7 @@ import { SkillDetailActions, SkillRowActions } from './skill-status-controls'
 type LibrarySkill = QueryOutput['skills']['library']['skills'][number]
 type DeleteSkillTarget = {
   name: string
+  enabled: boolean
   input: MutationInput['skills']['deleteSkill']
 }
 
@@ -96,10 +97,11 @@ function SkillsLibraryContent({
     })
   }
 
-  function openDelete({ displayName, skillId, revision, workspaceId }: LibrarySkill) {
+  function openDelete({ displayName, enabled, skillId, revision, workspaceId }: LibrarySkill) {
     deleteSkillMutation.reset()
     setDeleteTarget({
       name: displayName,
+      enabled,
       input: { personalId: workspaceId, skillId, revision },
     })
   }
@@ -133,6 +135,7 @@ function SkillsLibraryContent({
           {skills.map((skill) => {
             const active = skill.skillId === skillId
             const expanded = active && treeExpanded
+
             return (
               <Collapsible
                 key={skill.skillId}
@@ -156,12 +159,14 @@ function SkillsLibraryContent({
                     aria-current={active ? 'page' : undefined}
                     aria-expanded={expanded}
                     aria-label={skill.enabled ? skill.displayName : `${skill.displayName} Disabled`}
+                    title={skill.displayName}
                     className={buttonVariants({
                       variant: 'ghost',
                       size: 'sm',
                       className: cn(
                         'min-w-0 flex-1 justify-start gap-2 px-2 font-normal aria-current:bg-sidebar-accent aria-current:font-medium',
-                        !skill.enabled && 'text-muted-foreground',
+                        !skill.enabled &&
+                          'text-muted-foreground hover:text-muted-foreground aria-expanded:text-muted-foreground',
                       ),
                     })}
                     onClick={() => {
@@ -177,7 +182,7 @@ function SkillsLibraryContent({
                     />
                     {localSyncPrefix && skill.localSyncName ? (
                       <span className="flex min-w-0 items-center gap-0.5">
-                        <Badge variant="outline" className="max-w-20 text-current">
+                        <Badge variant="outline" className="min-w-0 shrink text-current">
                           <span className="truncate">{localSyncPrefix}</span>
                         </Badge>
                         <span className="truncate">-{skill.name}</span>
@@ -264,6 +269,7 @@ function SkillsLibraryContent({
       {deleteTarget && (
         <DeleteSkillDialog
           name={deleteTarget.name}
+          enabled={deleteTarget.enabled}
           pending={deleteSkillMutation.isPending}
           error={deleteSkillMutation.error}
           onCancel={() => setDeleteTarget(null)}

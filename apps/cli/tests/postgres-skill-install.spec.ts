@@ -176,7 +176,7 @@ test('OAuth delivers a prefixed install bundle with exact bytes and in-bundle ow
   const prefixHelp = page.getByRole('dialog', { name: 'Skill prefix' })
   await prefixInfo.hover()
   await expect(prefixHelp).toContainText('pb-memories')
-  await prefix.hover()
+  await page.getByRole('heading', { name: 'utility-fixture' }).hover()
   await expect(prefixHelp).toBeHidden()
   await prefixInfo.focus()
   await page.keyboard.press('Enter')
@@ -444,7 +444,7 @@ test('OAuth delivers a prefixed install bundle with exact bytes and in-bundle ow
   })
 
   await page.goto(legacy.dashboardUrl)
-  const enabledSwitch = page.getByRole('switch', { name: /^(Enabled|Disabled)$/ })
+  const enabledSwitch = page.getByRole('switch', { name: 'Enabled or Disabled' })
   await enabledSwitch.click()
   await expect(enabledSwitch).not.toBeChecked()
   await expect(
