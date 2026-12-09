@@ -5,6 +5,7 @@ import {
   type SkillFile,
   skillBundleByteLimit,
   skillDescriptionSchema,
+  type skillGetOutputSchema,
   skillNameSchema,
   skillRootFile,
 } from '@patchbay/contracts'
@@ -178,7 +179,11 @@ function sha256(bytes: string | Buffer) {
 export async function prepareLocalSkillBundle(
   files: SkillFile[],
   localSyncName: string,
-  { scopeId, skillId, revision }: { scopeId: string; skillId: string; revision: number },
+  {
+    scopeId,
+    skillId,
+    revision,
+  }: Pick<typeof skillGetOutputSchema._output, 'scopeId' | 'skillId' | 'revision'>,
 ) {
   const {
     document,

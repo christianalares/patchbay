@@ -276,10 +276,10 @@ export function createSkillToolService(
           }
 
           const bundle = await getClientSkill(db, toolScope, input)
-          const bundleScope = scope(context)
+          const authored = { ...scope(context), ...bundle }
           if (input.format) {
             const prefix = await readSkillLocalSyncPrefix(db, auth.workspaceId)
-            const localSyncName = localSkillName(bundle.name, prefix)
+            const localSyncName = localSkillName(authored.name, prefix)
             if (!localSyncName) {
               throw new OperationError(
                 'INPUT_INVALID',
@@ -287,17 +287,13 @@ export function createSkillToolService(
               )
             }
 
-            const files = await prepareLocalSkillBundle(bundle.files, localSyncName, {
-              scopeId: bundleScope.scopeId,
-              skillId: bundle.skillId,
-              revision: bundle.revision,
-            })
+            const files = await prepareLocalSkillBundle(authored.files, localSyncName, authored)
             assertLive()
-            return { ...bundleScope, ...bundle, format: input.format, localSyncName, files }
+            return { ...authored, format: input.format, localSyncName, files }
           }
 
           assertLive()
-          return { ...bundleScope, ...bundle }
+          return authored
         }
 
         const input = parseInput(skillListInputSchema, args.arguments)

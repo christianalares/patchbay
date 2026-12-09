@@ -283,6 +283,26 @@ test('OAuth delivers a prefixed install bundle with exact bytes and in-bundle ow
   expect(renamedBundle.files[0]?.content).toContain(`patchbay-skill: "${pinned.skillId}"`)
   expect(renamedBundle.files[0]?.content).toContain('patchbay-revision: "2"')
   expect(renamedBundle.files[0]?.content).not.toContain(expectedChecksum)
+
+  const legacyFiles = [
+    {
+      ...fixtureFiles[0],
+      content:
+        '---\nname: new-fixture\ndescription: A previously valid skill.\nmetadata: legacy\n---\n',
+    },
+  ]
+  const legacyResult = await callSkillTool(mcp, update, {
+    ...pinned,
+    revision: renamed.revision,
+    files: legacyFiles,
+  })
+  const legacy = skillUpdateOutputSchema.parse(legacyResult)
+  await expect(
+    callSkillTool(mcp, get, { ...installArgs, revision: legacy.revision }),
+  ).rejects.toMatchObject(mcpError('INPUT_INVALID'))
+  await expect(
+    callSkillTool(mcp, get, { skillId: legacy.skillId, revision: legacy.revision }),
+  ).resolves.toMatchObject({ files: legacyFiles })
 })
 
 installationTest(
