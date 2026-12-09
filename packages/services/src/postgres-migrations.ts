@@ -42,6 +42,10 @@ export function hasPostgresClientWorkspaceLimit(appliedMigrations: number) {
   return appliedMigrations >= 15
 }
 
+export function hasPostgresSkills(appliedMigrations: number) {
+  return appliedMigrations >= 16
+}
+
 export function postgresMigrations() {
   return readMigrationFiles({ migrationsFolder })
 }

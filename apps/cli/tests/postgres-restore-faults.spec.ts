@@ -90,7 +90,7 @@ test('PostgreSQL restore refuses foreign data and preserves a matching stage aft
     // Its backup must keep the original snapshot keys and restore through the current migrations.
     await source.execute(`
       DROP TABLE workspace_invitation_consent, collaborative_invitation,
-        account_invitation, upstream_oauth_attempt;
+        account_invitation, upstream_oauth_attempt, personal_skill, user_client_skill_access;
       ALTER TABLE connection DROP COLUMN openapi_document;
       DELETE FROM drizzle.__drizzle_migrations WHERE id >= 4;
     `)

@@ -5,6 +5,10 @@ import {
   connectionSettingsSchema,
   restoredGrantSelectionsSchema,
   restoreReportSchema,
+  skillBundleByteLimit,
+  skillBundleFileLimit,
+  skillDescriptionSchema,
+  skillNameSchema,
   workspaceCreateSchema,
   workspaceInvitationGrantsSchema,
   workspaceShortcutPrefixEditSchema,
@@ -186,6 +190,26 @@ export const postgresSnapshotRecords = {
       shortcutPrefix: workspaceShortcutPrefixEditSchema.shape.prefix.nullable(),
     }),
   ),
+  personal_skill: records(
+    schema.personalSkill,
+    z.strictObject({
+      id: z.uuid(),
+      workspaceId: z.uuid(),
+      name: skillNameSchema,
+      description: skillDescriptionSchema,
+      revision,
+      enabled: z.boolean(),
+      files: z
+        .array(
+          z.strictObject({
+            path: z.string().min(1).max(240),
+            content: z.string().max(Math.ceil(skillBundleByteLimit / 3) * 4),
+          }),
+        )
+        .min(1)
+        .max(skillBundleFileLimit),
+    }),
+  ),
   collaborative_member: records(
     schema.collaborativeMember,
     z.strictObject({
@@ -318,6 +342,14 @@ export const postgresSnapshotRecords = {
       authorizationId: id,
       workspaceId: z.uuid(),
       enabled: z.boolean(),
+    }),
+  ),
+  user_client_skill_access: records(
+    schema.userClientSkillAccess,
+    z.strictObject({
+      authorizationId: id,
+      workspaceId: z.uuid(),
+      access: z.enum(['read', 'write']),
     }),
   ),
   owner_attempt: records(

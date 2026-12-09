@@ -106,6 +106,13 @@
       "when": 1796742064259,
       "tag": "0014_client-workspace-limits",
       "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1796826182269,
+      "tag": "0015_personal_skills",
+      "breakpoints": true
     }
   ]
 }

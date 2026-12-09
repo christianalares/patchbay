@@ -1,18 +1,14 @@
 import type { toolSearchSchema } from '@patchbay/contracts'
 import { connectionInventoryTool } from './connection-inventory.js'
+import { skillTools } from './skill-tools.js'
 import { toolSearchPage } from './tool-search-page.js'
 
-const builtInDefinitions = [
-  {
-    ...connectionInventoryTool,
-    summary: connectionInventoryTool.description,
-  },
-]
+const builtInDefinitions = [connectionInventoryTool, ...skillTools]
 
 export function builtInConnectionTools() {
-  return builtInDefinitions.map(({ toolName, summary, inputSchema }) => ({
+  return builtInDefinitions.map(({ toolName, description, inputSchema }) => ({
     name: toolName,
-    summary,
+    summary: description,
     inputs: Object.entries(inputSchema.properties ?? {}).map(([name, schema]) => ({
       name,
       type: typeof schema === 'object' && typeof schema.type === 'string' ? schema.type : 'JSON',
@@ -26,11 +22,12 @@ export function searchBuiltInConnectionTools(
   context: { authorizationId: string; resource: string },
   key: Buffer,
   installationId: string,
+  permittedSkills: typeof skillTools,
 ) {
   const query = args.query?.toLowerCase() ?? ''
-  const items = builtInDefinitions
-    .filter(({ connectionName, providerName, toolName, summary }) =>
-      [connectionName, providerName, toolName, summary].some((text) =>
+  const items = [connectionInventoryTool, ...permittedSkills]
+    .filter(({ connectionName, providerName, toolName, description }) =>
+      [connectionName, providerName, toolName, description].some((text) =>
         text.toLowerCase().includes(query),
       ),
     )
@@ -41,7 +38,7 @@ export function searchBuiltInConnectionTools(
         providerName,
         toolId,
         toolName,
-        summary,
+        description,
         definitionFingerprint,
       }) => ({
         connectionId,
@@ -49,7 +46,7 @@ export function searchBuiltInConnectionTools(
         providerName,
         toolId,
         toolName,
-        description: summary.slice(0, 300),
+        description: description.slice(0, 300),
         definitionFingerprint,
       }),
     )

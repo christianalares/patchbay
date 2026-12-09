@@ -28,6 +28,7 @@ import {
   grantRows,
   hasClientGrant,
 } from './client-grant-data'
+import { ClientSkillAccess } from './client-skill-access'
 import { ClientWorkspaceLimit } from './client-workspace-limit'
 import { PersonalClientLabel } from './personal-client-label'
 
@@ -144,6 +145,14 @@ export function ClientConnectionGrants({ target }: { target: ClientGrantTarget }
         />
       )}
       {client && <EditClientName personalId={target.personalId} client={client} />}
+      {client && editor?.skillsAccess && (
+        <ClientSkillAccess
+          authorizationId={client.id}
+          personalId={target.personalId}
+          access={editor.skillsAccess}
+          allowed={limit?.allowedWorkspaceIds?.includes(target.personalId) ?? true}
+        />
+      )}
       {client && limit && (
         <ClientWorkspaceLimit
           limit={limit}

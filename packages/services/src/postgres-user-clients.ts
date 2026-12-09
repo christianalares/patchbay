@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import {
   clientConsentToolChoicesSchema,
   clientGrantEditorSchema,
+  clientSkillAccessSchema,
   clientWorkspaceAccessSchema,
   clientWorkspaceLimitSchema,
   personalClientRenameSchema,
@@ -48,6 +49,7 @@ import {
   userClientWorkspaceAccess,
   workspace,
 } from './postgres-schema.js'
+import { savedSkillAccess, saveSkillAccess } from './postgres-skills.js'
 import {
   assertClientManagementWorkspace,
   assertRevokedAuthorization,
@@ -618,6 +620,7 @@ export function createPostgresUserClients(
 
           return {
             ...clientGrantEditor([client], tools, 'client', paused),
+            skillsAccess: await savedSkillAccess(db, client.id, personalId),
             workspaceLimit: clientWorkspaceLimit(
               workspaces,
               client.allowedWorkspaceIds,
@@ -638,7 +641,11 @@ export function createPostgresUserClients(
             clientAllowsWorkspace(client.allowedWorkspaceIds, workspaceId),
         )
 
-        return { ...clientGrantEditor(clients, tools, 'connection'), workspaceLimit: null }
+        return {
+          ...clientGrantEditor(clients, tools, 'connection'),
+          workspaceLimit: null,
+          skillsAccess: null,
+        }
       })
     },
     saveGrant(authority: Authority, input: unknown) {
@@ -692,6 +699,18 @@ export function createPostgresUserClients(
             .set({ allowedWorkspaceIds: change.workspaceIds })
             .where(eq(userClientAuthorization.id, client.id))
 
+          return { saved: true }
+        }),
+      )
+    },
+    setSkillAccess(authority: Authority, input: unknown) {
+      return coordinator.run(() =>
+        storage.transaction(async (db) => {
+          await authority.assert()
+          const change = clientSkillAccessSchema.parse(input)
+          const client = await requireAuthorization(authority, change, binding)
+          work.assertWritable()
+          await saveSkillAccess(db, client.id, change.personalId, change.access)
           return { saved: true }
         }),
       )

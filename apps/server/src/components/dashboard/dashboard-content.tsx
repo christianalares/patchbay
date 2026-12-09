@@ -10,6 +10,7 @@ const sectionTitles = new Map([
   ['workspaces', 'Workspaces'],
   ['connections', 'Connections'],
   ['clients', 'Clients'],
+  ['skills', 'Skills'],
   ['activity', 'Activity'],
   ['profile', 'Profile'],
   ['settings', 'Settings'],

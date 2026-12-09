@@ -26,6 +26,7 @@ import {
 } from './postgres-migrations.js'
 import { createPostgresOperatorSetup } from './postgres-operator-setup.js'
 import { collaborativeMode, installation } from './postgres-schema.js'
+import { createPostgresSkills } from './postgres-skills.js'
 import { createPostgresUpstreamCredentials } from './postgres-upstream-credentials.js'
 import { createPostgresUpstreamOAuth } from './postgres-upstream-oauth.js'
 import { createPostgresUserClients } from './postgres-user-clients.js'
@@ -105,6 +106,7 @@ export async function openPostgresInstallation(
       upstreamOAuth,
       memberConnectionGrants,
       userClients,
+      skills: createPostgresSkills(database),
       ownershipLost: database.ownershipLost,
       authenticateCollaborative(config: GitHubAuthenticationConfig) {
         return createPostgresAuthentication(

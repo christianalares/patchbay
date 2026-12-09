@@ -5,6 +5,8 @@ import {
   catalogDigestSchema,
   installationStatusSchema,
   restoreReportSchema,
+  skillCreateOutputSchema,
+  skillGetOutputSchema,
 } from '@patchbay/contracts'
 import type { Browser } from '@playwright/test'
 import { openClientAction } from './client-controls.js'
@@ -29,7 +31,15 @@ import {
 import { createPostgresDatabase, postgresBin } from './postgres-installation.js'
 import { transformArtifact } from './restore-artifact.js'
 import { restoreBackupSecret } from './restore-fixture.js'
-import { type RetainedClientStore, retainClientAuthorization } from './retained-client-fixture.js'
+import { retainClientAuthorization } from './retained-client-fixture.js'
+import {
+  callSkillTool,
+  changeSkillsAccess,
+  describeSkillTool,
+  discoverSkillTools,
+  openSkillsAccess,
+  skillFiles,
+} from './skills-fixture.js'
 import { createTlsProxy } from './tls-proxy.js'
 import {
   consentWorkspaceOAuth,
@@ -156,11 +166,7 @@ async function rehearseRestore(browser: Browser) {
 
       return new URL(page.url()).pathname
     }
-    const authorize = async (
-      page: Awaited<ReturnType<typeof openPage>>,
-      label: string,
-      retainSharedAccess?: RetainedClientStore,
-    ) => {
+    const authorize = async (page: Awaited<ReturnType<typeof openPage>>, label: string) => {
       const client = await controlledClient(
         dashboard.origin,
         label,
@@ -182,10 +188,6 @@ async function rehearseRestore(browser: Browser) {
       )
       expect(response.status, await response.clone().text()).toBe(200)
       const tokens: { access_token: string; refresh_token: string } = await response.json()
-      if (retainSharedAccess) {
-        await retainClientAuthorization(retainSharedAccess, client.id)
-      }
-
       return { client, tokens }
     }
     const connect = async (token: string) => {
@@ -283,8 +285,20 @@ async function rehearseRestore(browser: Browser) {
     await oldPage.getByRole('radio', { name: grantMode, exact: true }).check()
     await oldPage.getByRole('button', { name: 'Save grant' }).click()
     await expect(grant.getByText(grantMode, { exact: true })).toBeVisible()
-    const old = await authorize(oldPage, 'Archived client', source)
+    const old = await authorize(oldPage, 'Archived client')
     const oldMcp = await connect(old.tokens.access_token)
+    await openSkillsAccess(oldPage, 'Archived client')
+    await changeSkillsAccess(oldPage, 'Write')
+    const skillCreate = await describeSkillTool(oldMcp, 'skills.create')
+    const createdSkill = await callSkillTool(oldMcp, skillCreate, { files: skillFiles })
+    const skill = skillCreateOutputSchema.parse(createdSkill)
+    expect(skill.dashboardUrl).toBe(`${dashboard.origin}/skills/${skill.skillId}`)
+    const archivedSkillGet = await describeSkillTool(oldMcp, 'skills.get')
+    const pinnedSkill = { skillId: skill.skillId, revision: skill.revision }
+    const originalSkillResult = await callSkillTool(oldMcp, archivedSkillGet, pinnedSkill)
+    const originalBundle = skillGetOutputSchema.parse(originalSkillResult)
+    expect(originalBundle).toMatchObject({ ...skill, files: skillFiles })
+    await retainClientAuthorization(source, old.client.id)
     const binding = await findTool(oldMcp, connectionId, 'search')
     let departedOpenapi: Awaited<ReturnType<typeof findTool>> | undefined
     if (departedOpenapiId) {
@@ -494,8 +508,30 @@ async function rehearseRestore(browser: Browser) {
     const detailResponse = () =>
       freshPage.request.get(`${dashboard.origin}/api${studio}/connections/${connectionId}`)
     expect((await detailResponse()).ok()).toBe(false)
-    const fresh = await authorize(freshPage, 'Fresh PostgreSQL client', target)
+    await claimant.goto(skill.dashboardUrl)
+    await expect(claimant.getByRole('alert')).toContainText(
+      'Skill not found in your Personal Workspace',
+    )
+    await freshPage.goto(skill.dashboardUrl)
+    const viewer = freshPage.getByRole('region', { name: 'Read-only file viewer' })
+    await expect(viewer.getByRole('heading', { name: 'SKILL.md' })).toBeVisible()
+    expect(await viewer.locator('code').textContent()).toBe(skillFiles[0]?.content)
+    await freshPage.getByRole('button', { name: 'openai.yaml' }).click()
+    expect(await viewer.locator('code').textContent()).toBe(skillFiles[1]?.content)
+
+    const fresh = await authorize(freshPage, 'Fresh PostgreSQL client')
     const freshMcp = await connect(fresh.tokens.access_token)
+    const freshSkillAccess = await openSkillsAccess(freshPage, 'Fresh PostgreSQL client')
+    await expect(freshSkillAccess).toContainText('No access')
+    expect(await discoverSkillTools(freshMcp)).toEqual([])
+    await assertToolDenied(freshMcp, archivedSkillGet)
+    await changeSkillsAccess(freshPage, 'Read')
+    const freshSkillGet = await describeSkillTool(freshMcp, 'skills.get')
+    const restoredSkillResult = await callSkillTool(freshMcp, freshSkillGet, pinnedSkill)
+    const restoredBundle = skillGetOutputSchema.parse(restoredSkillResult)
+    expect(restoredBundle).toEqual({ ...originalBundle, scopeId: expect.any(String) })
+    expect(restoredBundle.scopeId).not.toBe(originalBundle.scopeId)
+    await retainClientAuthorization(target, fresh.client.id)
     const restricted = await freshMcp.callTool({ name: 'patchbay.search', arguments: {} })
     expect(restricted.structuredContent).toMatchObject({ items: [] })
     await assertToolDenied(freshMcp, binding)

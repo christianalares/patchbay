@@ -33,6 +33,7 @@ type Profile = NonNullable<QueryOutput['identity']['workspace']>
 const navigation = [
   { to: '/workspaces', label: 'Workspaces', icon: 'workspaces' },
   { to: '/connections', label: 'Connections', icon: 'plug' },
+  { to: '/skills', label: 'Skills', icon: 'bookOpen' },
   { to: '/clients', label: 'Clients', icon: 'terminal' },
   { to: '/activity', label: 'Activity', icon: 'activity' },
 ] as const

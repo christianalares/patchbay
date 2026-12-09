@@ -8,23 +8,25 @@ export function toolSearchPage<T>(
   binding: string,
   key: Buffer,
   installationId: string,
+  purpose: 'search' | 'skills-catalog' = 'search',
 ) {
   const invalid = () => new Error('Invalid search cursor.')
   const revision = createHash('sha256').update(binding).digest('hex')
   const cursorKey = createHmac('sha256', key)
-    .update(`patchbay-search-v1:${installationId}`)
+    .update(`patchbay-${purpose}-v1:${installationId}`)
     .digest()
   const sign = (payload: string) => {
     return createHmac('sha256', cursorKey).update(payload).digest('base64url')
   }
   let offset = 0
-  if (args.cursor) {
+  if (args.cursor !== undefined) {
     try {
-      const [payload, signature] = args.cursor.split('.')
+      const [payload, signature, extra] = args.cursor.split('.')
 
       if (
         !payload ||
         !signature ||
+        extra !== undefined ||
         Buffer.byteLength(signature) !== 43 ||
         !timingSafeEqual(Buffer.from(signature), Buffer.from(sign(payload)))
       ) {
@@ -44,6 +46,12 @@ export function toolSearchPage<T>(
 
       offset = cursor.offset
     } catch {
+      if (purpose === 'skills-catalog') {
+        throw new OperationError(
+          'SKILL_CATALOG_CHANGED',
+          'The skill catalog changed or its cursor is invalid. Restart the list.',
+        )
+      }
       throw new OperationError(
         'SEARCH_CHANGED',
         'Search changed or the cursor is unavailable. Restart the search.',

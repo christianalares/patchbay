@@ -1,0 +1,86 @@
+import { z } from 'zod'
+import { personalClientTargetSchema } from './consumer.js'
+
+export const skillBundleByteLimit = 160 * 1024
+export const skillBundleFileLimit = 64
+export const skillRootFile = 'SKILL.md'
+
+export const skillAccessSchema = z.enum(['none', 'read', 'write'])
+export const skillLibraryInputSchema = z.strictObject({
+  personalId: z.uuid(),
+  skillId: z.uuid().optional(),
+})
+export const clientSkillAccessSchema = personalClientTargetSchema.extend({
+  access: skillAccessSchema,
+})
+
+export const skillNameSchema = z
+  .string()
+  .max(64)
+  .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
+export const skillDescriptionSchema = z
+  .string()
+  .refine(
+    (value) =>
+      !value.includes('\0') &&
+      !/\p{Cs}/u.test(value) &&
+      value.trim().length > 0 &&
+      Array.from(value).length <= 1024,
+  )
+
+const skillFileSchema = z.strictObject({
+  path: z.string().min(1).max(240),
+  encoding: z.enum(['utf-8', 'base64']),
+  content: z.string().max(Math.ceil(skillBundleByteLimit / 3) * 4),
+})
+
+const skillSummaryFields = {
+  skillId: z.uuid(),
+  workspaceId: z.uuid(),
+  name: skillNameSchema,
+  description: skillDescriptionSchema,
+  revision: z.int().positive(),
+  enabled: z.boolean(),
+}
+const skillSummarySchema = z.strictObject({
+  ...skillSummaryFields,
+  dashboardUrl: z.url(),
+})
+const skillScopeFields = {
+  version: z.literal(1),
+  installationId: z.uuid(),
+  scopeId: z.string(),
+}
+
+export const skillListInputSchema = z.strictObject({
+  status: z.literal('enabled').default('enabled'),
+  limit: z.int().min(1).max(50).default(20),
+  cursor: z.string().max(4096).optional(),
+})
+export const skillListOutputSchema = z.strictObject({
+  ...skillScopeFields,
+  workspaceId: z.uuid(),
+  status: z.literal('enabled'),
+  entries: z.array(skillSummarySchema),
+  complete: z.boolean(),
+  nextCursor: z.string().optional(),
+  localSyncPrefix: z.null(),
+})
+export const skillGetInputSchema = z.strictObject({
+  skillId: z.uuid(),
+  revision: z.int().positive(),
+  status: z.literal('enabled').default('enabled'),
+})
+export const skillGetOutputSchema = skillSummarySchema.extend({
+  ...skillScopeFields,
+  files: z.array(skillFileSchema),
+})
+export const skillCreateInputSchema = z.strictObject({
+  files: z.array(skillFileSchema).min(1).max(skillBundleFileLimit),
+  enabled: z.literal(true).optional(),
+})
+export const skillCreateOutputSchema = skillSummarySchema
+
+export type SkillFile = z.infer<typeof skillFileSchema>
+export type SkillAccess = z.infer<typeof skillAccessSchema>
+export type SkillSummary = z.infer<typeof skillSummarySchema>

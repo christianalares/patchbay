@@ -4,6 +4,7 @@ import {
   isReservedUpstreamHeader,
   personalShortcutPrefix,
 } from '@patchbay/contracts'
+import { tryCatch } from '@patchbay/utils'
 import { sql } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import { canonical } from './catalog-validation.js'
@@ -19,6 +20,7 @@ import {
   hasPostgresOpenapiSchema,
   hasPostgresProviderOAuth,
   hasPostgresRecoverySchema,
+  hasPostgresSkills,
   postgresMigrationIdentity,
   postgresMigrations,
 } from './postgres-migrations.js'
@@ -45,6 +47,7 @@ import {
 import { validateRestoreConnectionSettings } from './restore-profiles.js'
 import { retiredBotTables } from './retired-bot-recovery.js'
 import { workspaceCredentialSource } from './shared-connection-credentials.js'
+import { validateSkillBundle } from './skill-bundles.js'
 import { toolDefinitionFingerprint } from './tool-fingerprint.js'
 import { prepareOpenapi } from './tool-preparation.js'
 
@@ -65,6 +68,9 @@ const invitationMigrations = new Map([
 ])
 
 function hasSnapshotTable(name: PostgresSnapshotTable, applied: number) {
+  if (name === 'personal_skill' || name === 'user_client_skill_access') {
+    return hasPostgresSkills(applied)
+  }
   if (botTables.has(name)) {
     return hasLegacyPostgresBots(applied)
   }
@@ -348,6 +354,45 @@ function validateWorkspaces(snapshot: PostgresSnapshot) {
   return { workspaces, members, users }
 }
 
+async function validateSkills(
+  snapshot: PostgresSnapshot,
+  workspaces: Map<string, PostgresSnapshotRow<'workspace'>>,
+  signal: AbortSignal,
+) {
+  const skills = indexBy(snapshot.personal_skill, (row) => row.id)
+  const authorizations = indexBy(snapshot.user_client_authorization, (row) => row.id)
+  const grants = indexBy(
+    snapshot.user_client_skill_access,
+    (row) => `${row.authorizationId}:${row.workspaceId}`,
+  )
+  const names = new Set<string>()
+  for (const skill of skills.values()) {
+    signal.throwIfAborted()
+    const name = `${skill.workspaceId}:${skill.name}`
+    if (!workspaces.get(skill.workspaceId)?.personalOwnerId || (skill.enabled && names.has(name))) {
+      throw restoreFailure()
+    }
+    if (skill.enabled) {
+      names.add(name)
+    }
+    const [error, bundle] = await tryCatch(() =>
+      validateSkillBundle(skill.files.map((file) => ({ ...file, encoding: 'base64' }))),
+    )
+    if (error || bundle.name !== skill.name || bundle.description !== skill.description) {
+      throw restoreFailure()
+    }
+  }
+  for (const grant of grants.values()) {
+    const authorization = authorizations.get(grant.authorizationId)
+    if (
+      !authorization ||
+      workspaces.get(grant.workspaceId)?.personalOwnerId !== authorization.userId
+    ) {
+      throw restoreFailure()
+    }
+  }
+}
+
 async function validateConnection(
   saved: PostgresSnapshotRow<'connection'>,
   workspace: PostgresSnapshotRow<'workspace'> | undefined,
@@ -478,6 +523,7 @@ export async function validatePostgresSnapshot(
   }
 
   const { workspaces, members, users } = validateWorkspaces(snapshot)
+  await validateSkills(snapshot, workspaces, signal)
   const connections = indexBy(snapshot.connection, (row) => row.id)
   const tools = indexBy(snapshot.connection_tool, (row) => row.id)
   const secrets = connectionSecretStore(key, installationId)

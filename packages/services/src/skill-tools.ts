@@ -1,0 +1,237 @@
+import { createHmac } from 'node:crypto'
+import {
+  builtInPatchbayConnection,
+  type SkillAccess,
+  skillCreateInputSchema,
+  skillCreateOutputSchema,
+  skillGetInputSchema,
+  skillGetOutputSchema,
+  skillListInputSchema,
+  skillListOutputSchema,
+  type toolCallSchema,
+} from '@patchbay/contracts'
+import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
+import { z } from 'zod'
+import type { createConsumerCoordinator } from './consumer-coordinator.js'
+import {
+  type ConsumerToolAuthority,
+  invalidToolInput,
+  toolDefinitionChanged,
+  toolUnavailable,
+} from './consumer-tools.js'
+import type { PostgresDatabase } from './postgres-database.js'
+import {
+  createClientSkill,
+  getClientSkill,
+  listClientSkills,
+  savedSkillAccess,
+} from './postgres-skills.js'
+import { toolDefinitionFingerprint } from './tool-fingerprint.js'
+import { toolSearchPage } from './tool-search-page.js'
+import { clientAllowsWorkspace } from './user-client-authorizations.js'
+
+function skillTool(
+  toolId: string,
+  name: string,
+  description: string,
+  input: z.ZodType,
+  output: z.ZodType,
+  value: 'read-only' | 'mutating',
+) {
+  const definition = {
+    name,
+    description,
+    inputSchema: z.toJSONSchema(input, { io: 'input' }),
+    outputSchema: z.toJSONSchema(output),
+  }
+  return {
+    connectionId: builtInPatchbayConnection.id,
+    connectionName: builtInPatchbayConnection.name,
+    providerName: builtInPatchbayConnection.name,
+    toolId,
+    toolName: name,
+    description,
+    inputSchema: definition.inputSchema,
+    outputSchema: definition.outputSchema,
+    definitionFingerprint: toolDefinitionFingerprint('first-party', definition, 1),
+    classification: { value, provenance: 'release' },
+    untrusted: false,
+  }
+}
+
+const listTool = skillTool(
+  '4a5578ac-f045-4fc6-84f4-d41ce5ec93d5',
+  'skills.list',
+  'List Enabled skills in your Personal Workspace. Follow nextCursor until complete is true. Use skills.get with the listed skillId and revision to read its files.',
+  skillListInputSchema,
+  skillListOutputSchema,
+  'read-only',
+)
+const getTool = skillTool(
+  '323238d4-2813-44a3-8d90-939597a343bc',
+  'skills.get',
+  'Read the exact files of one Enabled skill at a specific revision in your Personal Workspace.',
+  skillGetInputSchema,
+  skillGetOutputSchema,
+  'read-only',
+)
+const createTool = skillTool(
+  '70eb307c-354e-4e16-9be6-dc74bfe731e1',
+  'skills.create',
+  'Save a complete Enabled skill in your Personal Workspace and return its dashboard link. Supply a root SKILL.md with name and description in YAML frontmatter, and all supporting files. Ask the User to resolve a name collision.',
+  skillCreateInputSchema,
+  skillCreateOutputSchema,
+  'mutating',
+)
+export const skillTools = [listTool, getTool, createTool]
+
+type Authorization = {
+  workspaceId: string
+  allowedWorkspaceIds: string[] | null
+  expiresAt: number
+}
+
+export function createSkillToolService(
+  storage: PostgresDatabase,
+  coordinator: ReturnType<typeof createConsumerCoordinator>,
+  assertAuthority: (context: ConsumerToolAuthority) => Promise<Authorization>,
+  key: Buffer,
+  installationId: string,
+) {
+  function underAuthority<T>(
+    context: ConsumerToolAuthority,
+    operation: (db: NodePgDatabase, auth: Authorization, access: SkillAccess) => T | Promise<T>,
+  ) {
+    return coordinator.run(() =>
+      storage.transaction(async (db) => {
+        const auth = await assertAuthority(context)
+        const access = clientAllowsWorkspace(auth.allowedWorkspaceIds, auth.workspaceId)
+          ? await savedSkillAccess(db, context.authorizationId, auth.workspaceId)
+          : 'none'
+        return operation(db, auth, access)
+      }),
+    )
+  }
+
+  function scope(context: ConsumerToolAuthority) {
+    return {
+      version: 1 as const,
+      installationId,
+      scopeId: createHmac('sha256', key)
+        .update(
+          JSON.stringify([
+            'skills-scope-v1',
+            installationId,
+            context.authorizationId,
+            context.resource,
+          ]),
+        )
+        .digest('base64url'),
+    }
+  }
+
+  return {
+    isSkillTool(toolId: string) {
+      return skillTools.some((tool) => tool.toolId === toolId)
+    },
+    discover(context: ConsumerToolAuthority, assertCurrent: () => void) {
+      return underAuthority(context, (_db, _auth, access) => {
+        assertCurrent()
+        return access === 'none' ? [] : access === 'read' ? [listTool, getTool] : skillTools
+      })
+    },
+    describe(context: ConsumerToolAuthority, toolId: string, assertCurrent: () => void) {
+      return underAuthority(context, (_db, _auth, access) => {
+        const tool = skillTools.find((tool) => tool.toolId === toolId)
+        if (!tool || access === 'none' || (tool === createTool && access !== 'write')) {
+          throw toolUnavailable()
+        }
+        assertCurrent()
+        return tool
+      })
+    },
+    call(
+      context: ConsumerToolAuthority,
+      args: typeof toolCallSchema._output,
+      assertCurrent: () => void,
+    ) {
+      return underAuthority(context, async (db, auth, access) => {
+        const tool = skillTools.find((tool) => tool.toolId === args.toolId)
+        if (!tool || access === 'none' || (tool === createTool && access !== 'write')) {
+          throw toolUnavailable()
+        }
+        if (tool.definitionFingerprint !== args.definitionFingerprint) {
+          throw toolDefinitionChanged()
+        }
+
+        const toolScope = {
+          workspaceId: auth.workspaceId,
+          dashboardOrigin: context.dashboardOrigin,
+        }
+        function assertLive() {
+          if (Math.min(auth.expiresAt, context.expiresAt * 1000) <= Date.now()) {
+            throw toolUnavailable()
+          }
+          assertCurrent()
+        }
+        assertLive()
+        if (tool === createTool) {
+          return createClientSkill(
+            db,
+            toolScope,
+            parseInput(skillCreateInputSchema, args.arguments),
+            assertLive,
+          )
+        }
+        if (tool === getTool) {
+          const bundle = await getClientSkill(
+            db,
+            toolScope,
+            parseInput(skillGetInputSchema, args.arguments),
+          )
+          assertLive()
+          return { ...scope(context), ...bundle }
+        }
+
+        const input = parseInput(skillListInputSchema, args.arguments)
+        const entries = await listClientSkills(db, toolScope)
+        const localSyncPrefix = null
+        const binding = JSON.stringify([
+          context.authorizationId,
+          context.resource,
+          auth.workspaceId,
+          input.status,
+          input.limit,
+          localSyncPrefix,
+          entries,
+        ])
+        const { items, nextCursor } = toolSearchPage(
+          entries,
+          input,
+          binding,
+          key,
+          installationId,
+          'skills-catalog',
+        )
+        assertLive()
+        return {
+          ...scope(context),
+          workspaceId: auth.workspaceId,
+          status: input.status,
+          localSyncPrefix,
+          entries: items,
+          complete: nextCursor === undefined,
+          ...(nextCursor && { nextCursor }),
+        }
+      })
+    },
+  }
+}
+
+function parseInput<T>(schema: z.ZodType<T>, value: unknown): T {
+  const parsed = schema.safeParse(value)
+  if (!parsed.success) {
+    throw invalidToolInput()
+  }
+  return parsed.data
+}
