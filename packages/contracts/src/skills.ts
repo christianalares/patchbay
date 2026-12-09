@@ -5,6 +5,7 @@ export const skillBundleByteLimit = 160 * 1024
 export const skillBundleFileLimit = 64
 export const skillRootFile = 'SKILL.md'
 export const skillInstallFormat = 'install-v1'
+export const skillInstallIncompatibleCode = 'SKILL_INSTALL_INCOMPATIBLE'
 
 export const skillAccessSchema = z.enum(['none', 'read', 'write'])
 export const skillStatusSchema = z.enum(['enabled', 'disabled'])

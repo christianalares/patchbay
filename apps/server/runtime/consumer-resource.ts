@@ -11,7 +11,7 @@ import {
   specTypeSchemas,
   verifyBearerToken,
 } from '@modelcontextprotocol/server'
-import { personalToolDefinitions } from '@patchbay/contracts'
+import { personalToolDefinitions, skillInstallIncompatibleCode } from '@patchbay/contracts'
 import type { PostgresInstallation } from '@patchbay/services'
 import { exceedsJsonDepth, isOperationError, tryCatch } from '@patchbay/utils'
 import type Provider from 'oidc-provider'
@@ -162,6 +162,7 @@ export function createConsumerResource(
               'SKILL_CATALOG_CHANGED',
               'SKILL_REVISION_CHANGED',
               'SKILL_NAME_CONFLICT',
+              skillInstallIncompatibleCode,
             ].includes(code)
               ? -32602
               : -32603,

@@ -1,5 +1,5 @@
 import { hash } from 'node:crypto'
-import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, rm, rmdir, symlink, writeFile } from 'node:fs/promises'
 import { dirname, join, relative, sep } from 'node:path'
 import {
   skillCreateOutputSchema,
@@ -37,29 +37,34 @@ function mcpError(code: string) {
   return { code: -32602, data: { code } }
 }
 
-// Test-only verifier using the workflow's byte format and the directory's observed files.
+// Test-only verifier for a fixture bundle's paths, regular-file bytes and tree shape.
 async function checksumOnDisk(directory: string) {
   const tree = await readdir(directory, { recursive: true, withFileTypes: true })
+  const parents = new Set(tree.map(({ parentPath }) => parentPath))
+  const files = tree.filter((entry) => {
+    if (entry.isFile()) {
+      return true
+    }
+    if (entry.isDirectory() && parents.has(join(entry.parentPath, entry.name))) {
+      return false
+    }
+    throw new Error('Links, special files and empty directories invalidate the fixture tree.')
+  })
   const records = await Promise.all(
-    tree
-      .filter((entry) => entry.isFile())
-      .map(async (entry) => {
-        const location = join(entry.parentPath, entry.name)
-        const path = relative(directory, location).split(sep).join('/')
-        const bytes = await readFile(location)
-        const normalized =
-          path === rootFile
-            ? Buffer.from(
-                bytes
-                  .toString('utf8')
-                  .replace(
-                    /^( {2}patchbay-sha256: ")[0-9a-f]{64}("\r?)$/m,
-                    `$1${'0'.repeat(64)}$2`,
-                  ),
-              )
-            : bytes
-        return hash('sha256', path) + hash('sha256', normalized)
-      }),
+    files.map(async (entry) => {
+      const location = join(entry.parentPath, entry.name)
+      const path = relative(directory, location).split(sep).join('/')
+      const bytes = await readFile(location)
+      const normalized =
+        path === rootFile
+          ? Buffer.from(
+              bytes
+                .toString('utf8')
+                .replace(/^( {2}patchbay-sha256: ")[0-9a-f]{64}("\r?)$/m, `$1${'0'.repeat(64)}$2`),
+            )
+          : bytes
+      return hash('sha256', path) + hash('sha256', normalized)
+    }),
   )
   return hash('sha256', records.sort().join(''))
 }
@@ -69,48 +74,45 @@ test('a Read Client can request the Skills sync workflow through OAuth', async (
   installation,
 }) => {
   test.setTimeout(90_000)
+  await using cleanup = new AsyncDisposableStack()
   const app = await personalInstallation(installation)
+  cleanup.defer(app.close)
   const clientName = 'Local Skills Client'
   const client = await personalClient(installation.url, clientName)
-  try {
-    await app.claim(page)
-    const resource = `${installation.url}/mcp`
-    const tokens = await delegate(page, client, resource)
-    const mcp = await connectMcp(resource, tokens.access_token)
-    try {
-      await openSkillsAccess(page, installation.url, clientName)
-      await changeSkillsAccess(page, 'Read')
-      const { connectionId, toolId, definitionFingerprint } = await describeSkillTool(
-        mcp,
-        'skills.sync',
-      )
-      const result = await mcp.callTool({
-        name: 'patchbay.call',
-        arguments: { connectionId, toolId, definitionFingerprint, arguments: {} },
-      })
-      const workflow = skillSyncOutputSchema.parse(result.structuredContent)
-      expect(workflow).toMatchObject({
-        version: 1,
-        steps: expect.arrayContaining([expect.stringContaining('explicitly asks')]),
-        checksum: expect.stringContaining('SHA-256'),
-      })
-      expect(result.content).toEqual([
-        { type: 'text', text: JSON.stringify(result.structuredContent) },
-      ])
-      expect(workflow.steps.join('\n')).toContain('Contact only the selected Patchbay source')
-      await expect(
-        mcp.callTool({
-          name: 'patchbay.call',
-          arguments: { connectionId, toolId, definitionFingerprint, arguments: { extra: true } },
-        }),
-      ).rejects.toMatchObject(mcpError('INPUT_INVALID'))
-    } finally {
-      await mcp.close()
-    }
-  } finally {
-    await client.close()
-    await app.close()
-  }
+  cleanup.defer(client.close)
+  await app.claim(page)
+  const resource = `${installation.url}/mcp`
+  const tokens = await delegate(page, client, resource)
+  const mcp = await connectMcp(resource, tokens.access_token)
+  cleanup.defer(() => mcp.close())
+
+  await openSkillsAccess(page, installation.url, clientName)
+  await changeSkillsAccess(page, 'Read')
+  const { connectionId, toolId, definitionFingerprint } = await describeSkillTool(
+    mcp,
+    'skills.sync',
+  )
+  const result = await mcp.callTool({
+    name: 'patchbay.call',
+    arguments: { connectionId, toolId, definitionFingerprint, arguments: {} },
+  })
+  const workflow = skillSyncOutputSchema.parse(result.structuredContent)
+  expect(workflow).toMatchObject({
+    version: 1,
+    steps: expect.arrayContaining([
+      expect.stringContaining('explicitly asks'),
+      expect.stringContaining('SKILL_INSTALL_INCOMPATIBLE'),
+    ]),
+    checksum: expect.stringContaining('SHA-256'),
+  })
+  expect(result.content).toEqual([{ type: 'text', text: JSON.stringify(result.structuredContent) }])
+  expect(workflow.steps.join('\n')).toContain('Contact only the selected Patchbay source')
+  await expect(
+    mcp.callTool({
+      name: 'patchbay.call',
+      arguments: { connectionId, toolId, definitionFingerprint, arguments: { extra: true } },
+    }),
+  ).rejects.toMatchObject(mcpError('INPUT_INVALID'))
 })
 
 test('OAuth delivers a prefixed install bundle with exact bytes and in-bundle ownership', async ({
@@ -250,10 +252,23 @@ test('OAuth delivers a prefixed install bundle with exact bytes and in-bundle ow
 
   const extra = join(directory, 'extra.txt')
   await writeFile(extra, 'local file')
-  expect(await checksumOnDisk(directory)).not.toBe(expectedChecksum)
+  const checksumWithExtraFile = await checksumOnDisk(directory)
+  expect(checksumWithExtraFile).not.toBe(expectedChecksum)
   await rm(extra)
+
+  const link = join(directory, 'extra-link')
+  await symlink(rootFile, link, 'file')
+  await expect(checksumOnDisk(directory)).rejects.toThrow('invalidate the fixture tree')
+  await rm(link)
+
+  const emptyDirectory = join(directory, 'extra-directory')
+  await mkdir(emptyDirectory)
+  await expect(checksumOnDisk(directory)).rejects.toThrow('invalidate the fixture tree')
+  await rmdir(emptyDirectory)
+
   await writeFile(join(directory, supportingPath), 'local edit')
-  expect(await checksumOnDisk(directory)).not.toBe(expectedChecksum)
+  const checksumWithEditedFile = await checksumOnDisk(directory)
+  expect(checksumWithEditedFile).not.toBe(expectedChecksum)
   await expect(callSkillTool(mcp, get, pinned)).resolves.toEqual(authored)
 
   await app.restart()
@@ -297,12 +312,61 @@ test('OAuth delivers a prefixed install bundle with exact bytes and in-bundle ow
     files: legacyFiles,
   })
   const legacy = skillUpdateOutputSchema.parse(legacyResult)
-  await expect(
-    callSkillTool(mcp, get, { ...installArgs, revision: legacy.revision }),
-  ).rejects.toMatchObject(mcpError('INPUT_INVALID'))
-  await expect(
-    callSkillTool(mcp, get, { skillId: legacy.skillId, revision: legacy.revision }),
-  ).resolves.toMatchObject({ files: legacyFiles })
+
+  await test.step('the complete catalog retains incompatible skills alongside installable ones', async () => {
+    const compatible = []
+    for (const [name, metadata] of [
+      ['empty-metadata', 'metadata:'],
+      ['null-metadata', 'metadata: null'],
+    ]) {
+      const authoredFiles = [
+        {
+          ...fixtureFiles[0],
+          content: `---\nname: ${name}\ndescription: An installable skill.\n${metadata}\n---\n`,
+        },
+      ]
+      const result = await callSkillTool(mcp, create, { files: authoredFiles })
+      const skill = skillCreateOutputSchema.parse(result)
+      compatible.push({ skill, authoredFiles, localSyncName: `pb-${name}` })
+    }
+
+    await changeSkillsAccess(page, 'Read')
+    const revision = { skillId: legacy.skillId, revision: legacy.revision }
+    const catalog = await callSkillTool(mcp, list)
+    const expectedEntries = [
+      { ...legacy, localSyncName: 'pb-new-fixture' },
+      { ...longSkill, localSyncName: null },
+      ...compatible.map(({ skill, localSyncName }) => ({ ...skill, localSyncName })),
+    ].sort((a, b) => a.skillId.localeCompare(b.skillId))
+    expect(catalog).toEqual({ ...binding, entries: expectedEntries, complete: true })
+
+    await expect(
+      callSkillTool(mcp, get, { ...revision, format: 'install-v1' }),
+    ).rejects.toMatchObject({
+      ...mcpError('SKILL_INSTALL_INCOMPATIBLE'),
+      message: expect.stringContaining('YAML mapping'),
+    })
+    await expect(callSkillTool(mcp, get, revision)).resolves.toMatchObject({ files: legacyFiles })
+
+    for (const { skill, authoredFiles, localSyncName } of compatible) {
+      const pin = { skillId: skill.skillId, revision: skill.revision }
+      const result = await callSkillTool(mcp, get, { ...pin, format: 'install-v1' })
+      const bundle = skillGetOutputSchema.parse(result)
+      expect(bundle).toMatchObject({ ...source, ...pin, localSyncName, format: 'install-v1' })
+      expect(bundle.files[0]?.content).toContain(`  patchbay-scope: "${scopeId}"`)
+      expect(bundle.files[0]?.content).toContain(`  patchbay-skill: "${pin.skillId}"`)
+      await expect(callSkillTool(mcp, get, pin)).resolves.toMatchObject({ files: authoredFiles })
+    }
+
+    await expect(callSkillTool(mcp, list)).resolves.toEqual(catalog)
+    await expect(
+      callSkillTool(mcp, get, { ...revision, revision: renamed.revision, format: 'install-v1' }),
+    ).rejects.toMatchObject(mcpError('SKILL_REVISION_CHANGED'))
+    await changeSkillsAccess(page, 'No access')
+    await expect(
+      callSkillTool(mcp, get, { ...revision, format: 'install-v1' }),
+    ).rejects.toMatchObject(mcpError('TOOL_UNAVAILABLE'))
+  })
 })
 
 installationTest(

@@ -6,6 +6,7 @@ import {
   skillBundleByteLimit,
   skillDescriptionSchema,
   type skillGetOutputSchema,
+  skillInstallIncompatibleCode,
   skillNameSchema,
   skillRootFile,
 } from '@patchbay/contracts'
@@ -192,13 +193,15 @@ export async function prepareLocalSkillBundle(
     frontmatterEnd,
     files: stored,
   } = await parseSkillBundle(files)
-  const authoredMetadata = document.get('metadata', true)
+  // Reading the value treats an empty or null YAML scalar like an absent field.
+  const authoredMetadata = document.get('metadata')
   if (
     authoredMetadata !== undefined &&
     (!isMap(authoredMetadata) || authoredMetadata.tag === 'tag:yaml.org,2002:set')
   ) {
-    throw invalidBundle(
-      'Use a YAML metadata mapping in SKILL.md to prepare this skill for local sync.',
+    throw new OperationError(
+      skillInstallIncompatibleCode,
+      'To sync this skill, change its authored SKILL.md metadata to a YAML mapping and save a new revision.',
     )
   }
 
