@@ -1,6 +1,6 @@
 import { builtInPatchbayConnection } from '@patchbay/contracts'
 import { createFileRoute, Link, Outlet } from '@tanstack/react-router'
-import { DashboardBreadcrumbs } from '../../../../components/dashboard/dashboard-breadcrumbs'
+import { ConnectionsBreadcrumbs } from '../../../../components/connections/connections-breadcrumbs'
 import { PageHeading } from '../../../../components/dashboard/page-heading'
 import { PageNavigation } from '../../../../components/dashboard/page-navigation'
 import { PageMain } from '../../../../components/page'
@@ -24,16 +24,7 @@ export const Route = createFileRoute('/_protected/connections/patchbay')({
 })
 
 function BuiltInBreadcrumbs() {
-  return (
-    <DashboardBreadcrumbs
-      parent={
-        <Link to="/connections" activeOptions={{ exact: true }}>
-          Connections
-        </Link>
-      }
-      current={builtInPatchbayConnection.name}
-    />
-  )
+  return <ConnectionsBreadcrumbs current={builtInPatchbayConnection.name} />
 }
 
 function BuiltInPatchbayLayout() {

@@ -1,4 +1,5 @@
-import type { ComponentType, ReactElement } from 'react'
+import { createLink } from '@tanstack/react-router'
+import { Children, type ComponentPropsWithRef, type ComponentType, type ReactElement } from 'react'
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -14,24 +15,31 @@ declare module '@tanstack/react-router' {
   }
 }
 
+export const DashboardBreadcrumbLink = createLink(function AncestorLink(
+  props: ComponentPropsWithRef<'a'>,
+) {
+  // The destination can be active while the breadcrumb still describes the rendered page.
+  return <BreadcrumbLink {...props} className="truncate" aria-current="false" />
+})
+
 export function DashboardBreadcrumbs({
-  parent,
+  ancestors,
   current,
 }: {
-  parent?: ReactElement
+  ancestors?: ReactElement | ReactElement[]
   current: string
 }) {
   return (
     <Breadcrumb className="min-w-0">
       <BreadcrumbList className="flex-nowrap">
-        {parent && (
-          <>
-            <BreadcrumbItem className="shrink-0">
-              <BreadcrumbLink render={parent} />
-            </BreadcrumbItem>
-            <BreadcrumbSeparator className="shrink-0" />
-          </>
-        )}
+        {Children.map(ancestors, (ancestor) => {
+          return (
+            <>
+              <BreadcrumbItem className="min-w-0">{ancestor}</BreadcrumbItem>
+              <BreadcrumbSeparator className="shrink-0" />
+            </>
+          )
+        })}
         <BreadcrumbItem className="min-w-0">
           <BreadcrumbPage className="truncate">{current}</BreadcrumbPage>
         </BreadcrumbItem>

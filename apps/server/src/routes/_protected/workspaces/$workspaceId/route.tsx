@@ -1,12 +1,17 @@
 import { workspaceIdSchema } from '@patchbay/contracts'
 import { tryCatch } from '@patchbay/utils'
 import { createFileRoute, notFound, redirect, useRouter } from '@tanstack/react-router'
+import {
+  DashboardBreadcrumbLink,
+  DashboardBreadcrumbs,
+} from '../../../../components/dashboard/dashboard-breadcrumbs'
 import { QueryError } from '../../../../components/dashboard/query-state'
 import { clearDeniedWorkspaceQueries } from '../../../../lib/protected-cache'
 import { RequestResultError } from '../../../../lib/request-result'
 import { queryOptions } from '../../../../queries'
 
 export const Route = createFileRoute('/_protected/workspaces/$workspaceId')({
+  staticData: { headerBreadcrumbs: WorkspaceBreadcrumbs },
   beforeLoad: async ({ context, params }) => {
     const requested = workspaceIdSchema.safeParse({ id: params.workspaceId })
 
@@ -40,6 +45,21 @@ export const Route = createFileRoute('/_protected/workspaces/$workspaceId')({
     return <h1 className="text-2xl font-semibold">Workspace not found</h1>
   },
 })
+
+function WorkspaceBreadcrumbs() {
+  const { selectedWorkspace } = Route.useRouteContext()
+
+  if (!selectedWorkspace) {
+    return <DashboardBreadcrumbs current="Workspaces" />
+  }
+
+  return (
+    <DashboardBreadcrumbs
+      ancestors={<DashboardBreadcrumbLink to="/workspaces">Workspaces</DashboardBreadcrumbLink>}
+      current={selectedWorkspace.kind === 'personal' ? 'Personal' : selectedWorkspace.name}
+    />
+  )
+}
 
 function WorkspaceLoadError() {
   const router = useRouter()

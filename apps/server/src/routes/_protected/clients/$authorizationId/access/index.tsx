@@ -1,11 +1,14 @@
 import { useQuery } from '@tanstack/react-query'
-import { createFileRoute, Link } from '@tanstack/react-router'
+import { createFileRoute } from '@tanstack/react-router'
 import { ClientConnectionGrants } from '../../../../../components/consumer/client-connection-grants'
 import {
   type ClientGrantTarget,
   clientGrantAccessDenied,
 } from '../../../../../components/consumer/client-grant-data'
-import { DashboardBreadcrumbs } from '../../../../../components/dashboard/dashboard-breadcrumbs'
+import {
+  DashboardBreadcrumbLink,
+  DashboardBreadcrumbs,
+} from '../../../../../components/dashboard/dashboard-breadcrumbs'
 import { PageMain } from '../../../../../components/page'
 import { queryOptions } from '../../../../../queries'
 
@@ -31,11 +34,7 @@ function ClientAccessBreadcrumbs({ target }: { target: ClientGrantTarget }) {
 
   return (
     <DashboardBreadcrumbs
-      parent={
-        <Link to="/clients" activeOptions={{ exact: true }}>
-          Clients
-        </Link>
-      }
+      ancestors={<DashboardBreadcrumbLink to="/clients">Clients</DashboardBreadcrumbLink>}
       current={client?.label ?? 'Client tool access'}
     />
   )

@@ -1,11 +1,16 @@
 import { useMutation } from '@tanstack/react-query'
 import { createFileRoute, Link, notFound, useNavigate } from '@tanstack/react-router'
+import {
+  DashboardBreadcrumbLink,
+  DashboardBreadcrumbs,
+} from '../../../../components/dashboard/dashboard-breadcrumbs'
 import { WorkspaceNameForm } from '../../../../components/forms/workspace-name-form'
 import { PageContent, PageFooter, PageHeader, PageTitle } from '../../../../components/page'
 import { Button } from '../../../../components/ui/button'
 import { mutationOptions } from '../../../../mutations'
 
 export const Route = createFileRoute('/_protected/workspaces/new/')({
+  staticData: { headerBreadcrumbs: CreateWorkspaceBreadcrumbs },
   beforeLoad: ({ context }) => {
     if (!context.personalWorkspace) {
       throw notFound()
@@ -15,6 +20,15 @@ export const Route = createFileRoute('/_protected/workspaces/new/')({
   },
   component: CreateWorkspace,
 })
+
+function CreateWorkspaceBreadcrumbs() {
+  return (
+    <DashboardBreadcrumbs
+      ancestors={<DashboardBreadcrumbLink to="/workspaces">Workspaces</DashboardBreadcrumbLink>}
+      current="Create Shared Workspace"
+    />
+  )
+}
 
 function CreateWorkspace() {
   const { personalId } = Route.useRouteContext()

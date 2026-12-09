@@ -56,21 +56,24 @@ async function assertSearch(mcp: Client, ...tools: string[]) {
   })
 }
 
-test('PostgreSQL Client logos use preferred and fallback aliases in consent and Clients', async ({
-  page,
-}) => {
+test('PostgreSQL Client logos match across consent, Clients, and Activity', async ({ page }) => {
   test.skip(!postgresBin, 'Set PATCHBAY_TEST_POSTGRES_BIN to the PostgreSQL bin directory.')
   test.setTimeout(60_000)
   const database = await createPostgresDatabase()
   const installation = await createInstallation(postgresTestStorage(database.url))
   try {
     const { url } = installation
+    const resource = `${url}/mcp`
     const app = await personalInstallation(installation, {
       preload: new URL('./fixtures/client-logo-transport.mjs', import.meta.url).href,
     })
     try {
       await app.claim(page)
       await page.emulateMedia({ colorScheme: 'dark' })
+      app.upstream.controls.tools = providerTools
+      const personal = new URL(page.url()).pathname
+      const connection = await app.connect(page, personal, 'Notes', 'logo-fixture')
+      await app.probe(page, connection)
 
       for (const { name, slug, filter } of [
         { name: 'ChatGPT', slug: 'openai', filter: 'invert(1)' },
@@ -79,7 +82,7 @@ test('PostgreSQL Client logos use preferred and fallback aliases in consent and 
         const client = await personalClient(url, name)
         try {
           let consentIcon = ''
-          await delegate(page, client, `${url}/mcp`, false, async () => {
+          const authorization = await delegate(page, client, resource, false, async () => {
             const image = page.locator('[data-slot="avatar-image"]')
             await expect(image).toBeVisible()
             await expect(image).toHaveCSS('filter', filter)
@@ -88,6 +91,8 @@ test('PostgreSQL Client logos use preferred and fallback aliases in consent and 
             expect(Buffer.from(consentIcon.split(',')[1] ?? '', 'base64').toString()).toContain(
               `data-logo="${slug}"`,
             )
+            const notes = await openConsentConnection(page, 'Notes')
+            await notes.getByRole('checkbox', { name: 'search', exact: true }).check()
           })
 
           await page.goto(`${url}/clients`)
@@ -95,6 +100,23 @@ test('PostgreSQL Client logos use preferred and fallback aliases in consent and 
           const clientIcon = clientRow.locator('[data-slot="avatar-image"]')
           await expect(clientIcon).toHaveAttribute('src', consentIcon)
           await expect(clientIcon).toHaveCSS('filter', filter)
+
+          const mcp = await connectMcp(resource, authorization.access_token)
+          try {
+            const target = await findTool(mcp, connection.connectionId, 'search')
+            await mcp.callTool({ name: 'patchbay.call', arguments: { ...target, arguments: {} } })
+          } finally {
+            await mcp.close()
+          }
+
+          await page.goto(`${url}/activity`)
+          const activityRow = page
+            .getByRole('table', { name: 'Activity calls' })
+            .getByRole('row')
+            .filter({ hasText: name })
+          const activityIcon = activityRow.locator('[data-slot="avatar-image"]')
+          await expect(activityIcon).toHaveAttribute('src', consentIcon)
+          await expect(activityIcon).toHaveCSS('filter', filter)
         } finally {
           await client.close()
         }
