@@ -22,7 +22,7 @@ Re-enrollment or switching to a new Client Authorization changes the scope and i
 
 ## Installed ownership and verification
 
-Install the files under the returned `localSyncName` and decode the bytes with the declared encoding. The server prepares `SKILL.md` with the local name, the authored description and body, and preserved non-reserved YAML metadata values. Supporting files retain their exact bytes. Installation accepts a YAML `metadata` mapping, YAML null or an absent field. Other forms produce `SKILL_INSTALL_INCOMPATIBLE` and remain readable in their authored form. To make such a skill installable, change its authored `metadata` to a YAML mapping and save a new revision.
+Install the files under the returned `localSyncName` and decode the bytes with the declared encoding. The server prepares `SKILL.md` with the local name, the authored description and body, and preserved non-reserved YAML metadata values. An existing string `interface.display_name` in valid OpenAI skill metadata is set to the same local name. The remaining supporting file bytes are preserved. The dashboard opens these files in the local sync preview when available and offers the authored source. Client-specific ownership metadata is added when a Client downloads the bundle. Installation accepts a YAML `metadata` mapping, YAML null or an absent field. Other forms produce `SKILL_INSTALL_INCOMPATIBLE` and remain readable in their authored form. To make such a skill installable, change its authored `metadata` to a YAML mapping and save a new revision.
 
 The install format reserves four string fields in the root’s YAML `metadata` map. Any authored values at these keys are replaced in the install result. Authored storage and ordinary reads preserve the original bytes.
 

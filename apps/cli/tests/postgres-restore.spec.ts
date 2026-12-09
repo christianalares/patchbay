@@ -555,6 +555,7 @@ async function rehearseRestore(browser: Browser) {
     await expect(freshPage.getByText('pb-memories-fixture', { exact: true })).toBeVisible()
     const viewer = freshPage.getByRole('region', { name: 'Read-only file viewer' })
     await expect(viewer.getByRole('heading', { name: 'SKILL.md' })).toBeVisible()
+    await viewer.getByRole('button', { name: 'View authored source' }).click()
     expect(await viewer.locator('code').textContent()).toBe(skillFiles[0]?.content)
     await freshPage.getByRole('button', { name: 'openai.yaml' }).click()
     expect(await viewer.locator('code').textContent()).toBe(skillFiles[1]?.content)
@@ -588,7 +589,11 @@ async function rehearseRestore(browser: Browser) {
     expect(restoredInstall.files[0]?.content).toContain(
       `patchbay-scope: "${restoredBundle.scopeId}"`,
     )
-    expect(restoredInstall.files[1]).toEqual(skillFiles[1])
+    expect(restoredInstall.files[1]).toEqual({
+      path: 'agents/openai.yaml',
+      encoding: 'utf-8',
+      content: 'interface:\n  display_name: "pb-memories-fixture"\n',
+    })
     await retainClientAuthorization(target, fresh.client.id)
     const restricted = await freshMcp.callTool({ name: 'patchbay.search', arguments: {} })
     expect(restricted.structuredContent).toMatchObject({ items: [] })

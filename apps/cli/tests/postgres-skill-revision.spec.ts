@@ -116,6 +116,7 @@ test('a Write Client renames and replaces a complete skill revision', async ({
         await expect(tree.getByRole('link', { name: 'fixture-notes', exact: true })).toHaveCount(0)
         const viewer = page.getByRole('region', { name: 'Read-only file viewer' })
         await expect(viewer.getByRole('heading', { name: 'SKILL.md' })).toBeVisible()
+        await viewer.getByRole('button', { name: 'View authored source' }).click()
         const viewedSource = await viewer.locator('code').textContent()
         expect(viewedSource).toBe(revisedSource.content)
         await tree.getByRole('button', { name: 'openai.yaml' }).click()

@@ -13,7 +13,7 @@ import { SkillLocalSyncPrefixForm } from '../forms/skill-local-sync-prefix-form'
 import { Icon } from '../icon'
 import { PageMain } from '../page'
 import { Badge } from '../ui/badge'
-import { buttonVariants } from '../ui/button'
+import { Button, buttonVariants } from '../ui/button'
 import { DeleteSkillDialog } from './delete-skill-dialog'
 import { SkillFileTree } from './skill-file-tree'
 import { SkillLocalSyncBadge, SkillLocalSyncName } from './skill-local-sync'
@@ -91,6 +91,7 @@ function SkillsLibraryContent({
   const setStatusMutation = useMutation(mutationOptions.skills.setStatus())
   const deleteSkillMutation = useMutation(mutationOptions.skills.deleteSkill())
   const [filePath, setFilePath] = useState(skillRootFile)
+  const [showSyncPreview, setShowSyncPreview] = useState(true)
   const [deleteTarget, setDeleteTarget] = useState<DeleteSkillTarget | null>(null)
   const pending = setStatusMutation.isPending || deleteSkillMutation.isPending
 
@@ -119,9 +120,10 @@ function SkillsLibraryContent({
     })
   }
 
-  const { skills, files, localSyncPrefix, status } = data
+  const { skills, files, localSyncPrefix, status, syncPreview } = data
   const selectedSkill = skills.find((skill) => skill.skillId === skillId)
   const file = files?.find(({ path }) => path === filePath)
+  const previewFile = syncPreview?.find(({ path }) => path === filePath)
   return (
     <main className="grid min-h-0 flex-1 lg:grid-cols-[17rem_minmax(0,1fr)]">
       {!selectedSkill && <h1 className="sr-only">Skills</h1>}
@@ -233,7 +235,15 @@ function SkillsLibraryContent({
             />
           </div>
         )}
-        {file && <SkillFileViewer key={file.path} file={file} />}
+        {file && (
+          <SkillFileViewer
+            key={file.path}
+            file={file}
+            previewFile={previewFile}
+            showPreview={showSyncPreview}
+            onTogglePreview={() => setShowSyncPreview((active) => !active)}
+          />
+        )}
         {skills.length === 0 && (
           <p className="p-5 text-sm text-muted-foreground">
             {status === 'disabled'
@@ -256,21 +266,48 @@ function SkillsLibraryContent({
 }
 
 type LibraryFile = NonNullable<QueryOutput['skills']['library']['files']>[number]
+type PreviewFile = NonNullable<QueryOutput['skills']['library']['syncPreview']>[number]
 
-function SkillFileViewer({ file }: { file: LibraryFile }) {
+function SkillFileViewer({
+  file,
+  previewFile,
+  showPreview,
+  onTogglePreview,
+}: {
+  file: LibraryFile
+  previewFile: PreviewFile | undefined
+  showPreview: boolean
+  onTogglePreview: () => void
+}) {
   const name = file.path.split('/').at(-1) ?? file.path
   const extension = name.lastIndexOf('.') > 0 ? name.split('.').at(-1)?.toUpperCase() : undefined
+  const preview = showPreview ? previewFile : undefined
+  const displayedFile = preview ?? file
   return (
     <section
       aria-label="Read-only file viewer"
       className="min-h-0 min-w-0 flex-1 lg:overflow-y-auto"
     >
-      <header className="border-b bg-muted/40 px-4 py-3 text-sm lg:sticky lg:top-0 lg:bg-card">
-        <h2 className="font-medium wrap-anywhere">{name}</h2>
+      <header className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/40 px-4 py-3 text-sm lg:sticky lg:top-0 lg:bg-card">
+        <div>
+          <h2 className="font-medium wrap-anywhere">{name}</h2>
+          {previewFile && (
+            <p className="text-muted-foreground">
+              {preview
+                ? 'Local sync preview. Ownership metadata is added on download.'
+                : 'Authored source'}
+            </p>
+          )}
+        </div>
+        {previewFile && (
+          <Button size="sm" variant="outline" onClick={onTogglePreview}>
+            {preview ? 'View authored source' : 'View local sync preview'}
+          </Button>
+        )}
       </header>
-      {file.encoding === 'utf-8' ? (
+      {displayedFile.encoding === 'utf-8' ? (
         <pre className="min-h-72 px-4 py-4 font-mono text-[13px] leading-6 whitespace-pre-wrap wrap-anywhere sm:px-5">
-          <code>{file.content}</code>
+          <code>{displayedFile.content}</code>
         </pre>
       ) : (
         <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 px-4 py-5 text-sm sm:px-5">
