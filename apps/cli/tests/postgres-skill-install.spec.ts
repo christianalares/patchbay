@@ -31,10 +31,14 @@ const supportingBytes = Buffer.from([0x00, 0xff, 0x0d, 0x0a])
 const displayPath = 'agents/openai.yaml'
 const authoredDisplay =
   'interface:\r\n  display_name: "utility-fixture" # Picker label\r\n  short_description: Utility fixture\r\n'
+const blockDisplayPath = 'agents/openai.yml'
+const blockDisplay =
+  'interface:\r\n  display_name: >- # Keep the header\r\n    utility-fixture\r\n  short_description: &brief Utility fixture\r\n  default_prompt: *brief\r\n'
 const fixtureFiles = [
   { path: rootFile, encoding: 'utf-8', content: fixtureRoot },
   { path: supportingPath, encoding: 'base64', content: supportingBytes.toString('base64') },
   { path: displayPath, encoding: 'utf-8', content: authoredDisplay },
+  { path: blockDisplayPath, encoding: 'utf-8', content: blockDisplay },
 ]
 
 function mcpError(code: string) {
@@ -231,16 +235,24 @@ test('OAuth delivers a prefixed install bundle with exact bytes and in-bundle ow
     encoding: 'utf-8',
     content: expectedDisplay,
   })
+  expect(files.find(({ path }) => path === blockDisplayPath)?.content).toBe(
+    blockDisplay.replace(
+      '>- # Keep the header\r\n    utility-fixture',
+      '"pb-utility-fixture" # Keep the header',
+    ),
+  )
 
   await page.goto(saved.dashboardUrl)
   const viewer = page.getByRole('region', { name: 'Read-only file viewer' })
+  await expect(viewer.locator('code')).toContainText('  pb-utility-fixture')
+  const sourceButton = viewer.getByRole('button', { name: 'View authored source' })
+  await sourceButton.click()
   await expect(viewer.locator('code')).toContainText('  utility-fixture')
-  const preview = viewer.getByRole('button', { name: 'Local sync preview' })
+  const preview = viewer.getByRole('button', { name: 'View local sync preview' })
   await preview.click()
-  await expect(viewer.locator('code')).toContainText('pb-utility-fixture')
   await page.getByRole('button', { name: 'openai.yaml', exact: true }).click()
   await expect(viewer.locator('code')).toContainText('display_name: "pb-utility-fixture"')
-  await preview.click()
+  await sourceButton.click()
   await expect(viewer.locator('code')).toContainText('display_name: "utility-fixture"')
   await openSkillsAccess(page, installation.url, clientName)
 
@@ -306,8 +318,7 @@ test('OAuth delivers a prefixed install bundle with exact bytes and in-bundle ow
     ...pinned,
     files: [
       { ...fixtureFiles[0], content: fixtureRoot.replace('utility-fixture', 'new-fixture') },
-      fixtureFiles[1],
-      fixtureFiles[2],
+      ...fixtureFiles.slice(1),
     ],
   })
   const renamed = skillUpdateOutputSchema.parse(renamedResult)
@@ -338,6 +349,11 @@ test('OAuth delivers a prefixed install bundle with exact bytes and in-bundle ow
     files: legacyFiles,
   })
   const legacy = skillUpdateOutputSchema.parse(legacyResult)
+  await page.goto(legacy.dashboardUrl)
+  await expect(viewer.getByRole('heading', { name: rootFile })).toBeVisible()
+  await expect(viewer.locator('code')).toContainText('metadata: legacy')
+  await expect(preview).toHaveCount(0)
+  await openSkillsAccess(page, installation.url, clientName)
 
   await test.step('the complete catalog retains incompatible skills alongside installable ones', async () => {
     const compatible = []

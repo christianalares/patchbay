@@ -91,7 +91,7 @@ function SkillsLibraryContent({
   const setStatusMutation = useMutation(mutationOptions.skills.setStatus())
   const deleteSkillMutation = useMutation(mutationOptions.skills.deleteSkill())
   const [filePath, setFilePath] = useState(skillRootFile)
-  const [showSyncPreview, setShowSyncPreview] = useState(false)
+  const [showSyncPreview, setShowSyncPreview] = useState(true)
   const [deleteTarget, setDeleteTarget] = useState<DeleteSkillTarget | null>(null)
   const pending = setStatusMutation.isPending || deleteSkillMutation.isPending
 
@@ -294,14 +294,14 @@ function SkillFileViewer({
           {previewFile && (
             <p className="text-muted-foreground">
               {preview
-                ? 'Names in the install bundle. Ownership metadata is added at download.'
+                ? 'Local sync preview. Ownership metadata is added on download.'
                 : 'Authored source'}
             </p>
           )}
         </div>
         {previewFile && (
-          <Button size="sm" variant="outline" aria-pressed={showPreview} onClick={onTogglePreview}>
-            Local sync preview
+          <Button size="sm" variant="outline" onClick={onTogglePreview}>
+            {preview ? 'View authored source' : 'View local sync preview'}
           </Button>
         )}
       </header>

@@ -11,7 +11,7 @@ import {
   skillRootFile,
 } from '@patchbay/contracts'
 import { OperationError, tryCatch } from '@patchbay/utils'
-import { Composer, CST, isMap, isScalar, Parser, Scalar, visit } from 'yaml'
+import { Composer, CST, isAlias, isMap, isScalar, Parser, Scalar, visit, type YAMLMap } from 'yaml'
 import { skillInstallChecksumPlaceholder, skillInstallMetadata } from './skill-sync-workflow.js'
 
 const invalidPathCharacters = /[<>:"\\|?*\p{Cc}\p{Cs}]/u
@@ -80,7 +80,15 @@ async function metadata(source: string) {
     throw invalidBundle('SKILL.md must begin with a YAML frontmatter mapping.')
   }
 
-  const [error, document] = await tryCatch(() => parseFrontmatter(frontmatter))
+  const [error, document] = await tryCatch(() => {
+    const parsed = parseSkillYaml(frontmatter)
+    visit(parsed, {
+      Alias() {
+        throw invalidBundle('SKILL.md frontmatter cannot use YAML aliases.')
+      },
+    })
+    return parsed
+  })
   if (error) {
     throw invalidBundle(
       'Use a bounded YAML frontmatter mapping without duplicate keys, aliases, or custom tags.',
@@ -101,18 +109,18 @@ async function metadata(source: string) {
   }
 }
 
-function parseFrontmatter(source: string) {
+function parseSkillYaml(source: string, keepSourceTokens = false) {
   const tokens = [...new Parser().parse(source)]
   const documents = tokens.filter((entry) => entry.type === 'document')
   const [token] = documents
   if (!token || documents.length !== 1) {
-    throw invalidBundle('SKILL.md must contain one YAML document.')
+    throw invalidBundle('Expected one skill YAML document.')
   }
   // Bound YAML composition and key comparisons before composing the parsed tokens.
   let nodes = 0
   CST.visit(token, (_item, path) => {
     if (++nodes > 2048 || path.length > 32) {
-      throw invalidBundle('SKILL.md frontmatter is too complex.')
+      throw invalidBundle('Skill YAML is too complex.')
     }
   })
 
@@ -122,6 +130,7 @@ function parseFrontmatter(source: string) {
       stringKeys: true,
       uniqueKeys: true,
       merge: false,
+      keepSourceTokens,
     }).compose(tokens),
   ]
   if (
@@ -130,13 +139,8 @@ function parseFrontmatter(source: string) {
     document.warnings.length ||
     !isMap(document.contents)
   ) {
-    throw invalidBundle('SKILL.md must contain a valid YAML frontmatter mapping.')
+    throw invalidBundle('Expected a valid skill YAML mapping.')
   }
-  visit(document, {
-    Alias() {
-      throw invalidBundle('SKILL.md frontmatter cannot use YAML aliases.')
-    },
-  })
   return document
 }
 
@@ -186,22 +190,32 @@ async function localDisplayName(file: SkillFile, name: string): Promise<SkillFil
     return file
   }
 
-  const [error, document] = await tryCatch(() => parseFrontmatter(file.content))
+  const [error, document] = await tryCatch(() => parseSkillYaml(file.content, true))
   if (error) {
     return file
   }
 
   const label = document.getIn(['interface', 'display_name'], true)
-  if (!isScalar(label) || typeof label.value !== 'string' || label.value === name || !label.range) {
+  if ((!isScalar(label) && !isAlias(label)) || !label.range) {
+    return file
+  }
+  const value = isAlias(label) ? label.resolve(document) : label
+  if (!isScalar(value) || typeof value.value !== 'string' || value.value === name) {
     return file
   }
 
   const [start, end] = label.range
-  const trailingLines = /(?:\r?\n)+$/.exec(file.content.slice(start, end))?.[0] ?? ''
+  let replacement = JSON.stringify(name)
+  if (isScalar(label) && label.srcToken?.type === 'block-scalar') {
+    // Keep the block header's comment and newline when replacing its value with a quoted scalar.
+    replacement += label.srcToken.props
+      .slice(1)
+      .map((token) => ('source' in token ? token.source : ''))
+      .join('')
+  }
   return {
     ...file,
-    content:
-      file.content.slice(0, start) + JSON.stringify(name) + trailingLines + file.content.slice(end),
+    content: file.content.slice(0, start) + replacement + file.content.slice(end),
   }
 }
 
@@ -231,8 +245,15 @@ async function localSkillNames(files: SkillFile[], localSyncName: string) {
 
 export async function previewLocalSkillNames(files: SkillFile[], localSyncName: string) {
   const local = await localSkillNames(files, localSyncName)
+  if (!isInstallMetadata(local.document.get('metadata'))) {
+    return undefined
+  }
   const root: SkillFile = { path: skillRootFile, encoding: 'utf-8', content: local.renderRoot() }
   return [root, ...local.files.filter(({ path }) => isOpenAiMetadata(path))]
+}
+
+function isInstallMetadata(value: unknown): value is YAMLMap | undefined {
+  return value === undefined || (isMap(value) && value.tag !== 'tag:yaml.org,2002:set')
 }
 
 export async function prepareLocalSkillBundle(
@@ -247,10 +268,7 @@ export async function prepareLocalSkillBundle(
   const { document, files: localFiles, renderRoot } = await localSkillNames(files, localSyncName)
   // Reading the value treats an empty or null YAML scalar like an absent field.
   const authoredMetadata = document.get('metadata')
-  if (
-    authoredMetadata !== undefined &&
-    (!isMap(authoredMetadata) || authoredMetadata.tag === 'tag:yaml.org,2002:set')
-  ) {
+  if (!isInstallMetadata(authoredMetadata)) {
     throw new OperationError(
       skillInstallIncompatibleCode,
       'To sync this skill, change its authored SKILL.md metadata to a YAML mapping and save a new revision.',
