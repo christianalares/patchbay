@@ -2,12 +2,15 @@ import { createHmac } from 'node:crypto'
 import {
   builtInPatchbayConnection,
   type SkillAccess,
+  type SkillStatus,
   skillCreateInputSchema,
   skillCreateOutputSchema,
   skillGetInputSchema,
   skillGetOutputSchema,
   skillListInputSchema,
   skillListOutputSchema,
+  skillSetStatusInputSchema,
+  skillSetStatusOutputSchema,
   type toolCallSchema,
 } from '@patchbay/contracts'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
@@ -25,6 +28,7 @@ import {
   getClientSkill,
   listClientSkills,
   savedSkillAccess,
+  setClientSkillStatus,
 } from './postgres-skills.js'
 import { toolDefinitionFingerprint } from './tool-fingerprint.js'
 import { toolSearchPage } from './tool-search-page.js'
@@ -62,7 +66,7 @@ function skillTool(
 const listTool = skillTool(
   '4a5578ac-f045-4fc6-84f4-d41ce5ec93d5',
   'skills.list',
-  'List Enabled skills in your Personal Workspace. Follow nextCursor until complete is true. Use skills.get with the listed skillId and revision to read its files.',
+  'List Enabled skills in your Personal Workspace by default. Write access permits an explicit Disabled list with status: "disabled". Follow nextCursor until complete is true. Use skills.get with the listed skillId, revision and status to read its files.',
   skillListInputSchema,
   skillListOutputSchema,
   'read-only',
@@ -70,7 +74,7 @@ const listTool = skillTool(
 const getTool = skillTool(
   '323238d4-2813-44a3-8d90-939597a343bc',
   'skills.get',
-  'Read the exact files of one Enabled skill at a specific revision in your Personal Workspace.',
+  'Read the exact files of one skill at a specific revision in your Personal Workspace. Defaults to Enabled skills. Write access permits an explicit Disabled read with status: "disabled".',
   skillGetInputSchema,
   skillGetOutputSchema,
   'read-only',
@@ -78,18 +82,28 @@ const getTool = skillTool(
 const createTool = skillTool(
   '70eb307c-354e-4e16-9be6-dc74bfe731e1',
   'skills.create',
-  'Save a complete Enabled skill in your Personal Workspace and return its dashboard link. Supply a root SKILL.md with name and description in YAML frontmatter, and all supporting files. Ask the User to resolve a name collision.',
+  'Save a complete skill in your Personal Workspace and return its dashboard link. Defaults to Enabled. Set enabled to false to save it as Disabled. Supply a root SKILL.md with name and description in YAML frontmatter, and all supporting files. Ask the User to resolve a name collision.',
   skillCreateInputSchema,
   skillCreateOutputSchema,
   'mutating',
 )
-export const skillTools = [listTool, getTool, createTool]
+const setStatusTool = skillTool(
+  '876bc9f7-8fe3-4bbb-a4c1-573b8e30fa33',
+  'skills.set_status',
+  'Enable or disable a skill in your Personal Workspace at its current revision. If another Enabled skill uses the name, ask the User to resolve the conflict.',
+  skillSetStatusInputSchema,
+  skillSetStatusOutputSchema,
+  'mutating',
+)
+export const skillTools = [listTool, getTool, createTool, setStatusTool]
 
 function permittedSkillTools(access: SkillAccess) {
   if (access === 'none') {
     return []
   }
-  return skillTools.filter((tool) => tool !== createTool || access === 'write')
+  return skillTools.filter(
+    (tool) => tool.classification.value === 'read-only' || access === 'write',
+  )
 }
 
 function requireSkillTool(toolId: string, access: SkillAccess) {
@@ -98,6 +112,12 @@ function requireSkillTool(toolId: string, access: SkillAccess) {
     throw toolUnavailable()
   }
   return tool
+}
+
+function requireSkillStatusAccess(status: SkillStatus, access: SkillAccess) {
+  if (status === 'disabled' && access !== 'write') {
+    throw toolUnavailable()
+  }
 }
 
 type Authorization = {
@@ -192,18 +212,25 @@ export function createSkillToolService(
             assertLive,
           )
         }
-        if (tool === getTool) {
-          const bundle = await getClientSkill(
+        if (tool === setStatusTool) {
+          return setClientSkillStatus(
             db,
             toolScope,
-            parseInput(skillGetInputSchema, args.arguments),
+            parseInput(skillSetStatusInputSchema, args.arguments),
+            assertLive,
           )
+        }
+        if (tool === getTool) {
+          const input = parseInput(skillGetInputSchema, args.arguments)
+          requireSkillStatusAccess(input.status, access)
+          const bundle = await getClientSkill(db, toolScope, input)
           assertLive()
           return { ...scope(context), ...bundle }
         }
 
         const input = parseInput(skillListInputSchema, args.arguments)
-        const entries = await listClientSkills(db, toolScope)
+        requireSkillStatusAccess(input.status, access)
+        const entries = await listClientSkills(db, toolScope, input.status === 'enabled')
         const localSyncPrefix = null
         const binding = JSON.stringify([
           context.authorizationId,

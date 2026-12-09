@@ -6,9 +6,11 @@ export const skillBundleFileLimit = 64
 export const skillRootFile = 'SKILL.md'
 
 export const skillAccessSchema = z.enum(['none', 'read', 'write'])
+export const skillStatusSchema = z.enum(['enabled', 'disabled'])
 export const skillLibraryInputSchema = z.strictObject({
   personalId: z.uuid(),
   skillId: z.uuid().optional(),
+  status: skillStatusSchema.default('enabled'),
 })
 export const clientSkillAccessSchema = personalClientTargetSchema.extend({
   access: skillAccessSchema,
@@ -53,14 +55,14 @@ const skillScopeFields = {
 }
 
 export const skillListInputSchema = z.strictObject({
-  status: z.literal('enabled').default('enabled'),
+  status: skillStatusSchema.default('enabled'),
   limit: z.int().min(1).max(50).default(20),
   cursor: z.string().optional().describe('Use nextCursor from the preceding page.'),
 })
 export const skillListOutputSchema = z.strictObject({
   ...skillScopeFields,
   workspaceId: z.uuid(),
-  status: z.literal('enabled'),
+  status: skillStatusSchema,
   entries: z.array(skillSummarySchema),
   complete: z.boolean(),
   nextCursor: z.string().optional(),
@@ -69,7 +71,7 @@ export const skillListOutputSchema = z.strictObject({
 export const skillGetInputSchema = z.strictObject({
   skillId: z.uuid(),
   revision: z.int().positive(),
-  status: z.literal('enabled').default('enabled'),
+  status: skillStatusSchema.default('enabled'),
 })
 export const skillGetOutputSchema = skillSummarySchema.extend({
   ...skillScopeFields,
@@ -77,10 +79,21 @@ export const skillGetOutputSchema = skillSummarySchema.extend({
 })
 export const skillCreateInputSchema = z.strictObject({
   files: z.array(skillFileSchema).min(1).max(skillBundleFileLimit),
-  enabled: z.literal(true).optional(),
+  enabled: z.boolean().default(true),
 })
 export const skillCreateOutputSchema = skillSummarySchema
 
+export const skillSetStatusInputSchema = z.strictObject({
+  skillId: z.uuid(),
+  revision: z.int().positive(),
+  enabled: z.boolean(),
+})
+export const skillSetStatusOutputSchema = skillSummarySchema
+export const dashboardSkillSetStatusSchema = skillSetStatusInputSchema.extend({
+  personalId: z.uuid(),
+})
+
 export type SkillFile = z.infer<typeof skillFileSchema>
 export type SkillAccess = z.infer<typeof skillAccessSchema>
+export type SkillStatus = z.infer<typeof skillStatusSchema>
 export type SkillSummary = z.infer<typeof skillSummarySchema>

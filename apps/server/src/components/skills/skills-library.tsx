@@ -1,7 +1,9 @@
-import { personalWorkspaceName, skillRootFile } from '@patchbay/contracts'
-import { useQuery } from '@tanstack/react-query'
+import { personalWorkspaceName, type SkillStatus, skillRootFile } from '@patchbay/contracts'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
+import { cn } from 'cn'
 import { useState } from 'react'
+import { mutationOptions } from '../../mutations'
 import { type QueryOutput, queryOptions } from '../../queries'
 import { PageHeading } from '../dashboard/page-heading'
 import { LoadingRows, QueryError } from '../dashboard/query-state'
@@ -10,10 +12,35 @@ import { PageMain } from '../page'
 import { Badge } from '../ui/badge'
 import { buttonVariants } from '../ui/button'
 import { SkillFileTree } from './skill-file-tree'
+import {
+  SkillEnabledSwitch,
+  SkillRowStatusAction,
+  SkillStatusFilter,
+} from './skill-status-controls'
 
-export function SkillsLibrary({ personalId, skillId }: { personalId: string; skillId?: string }) {
-  const library = useQuery(queryOptions.skills.library(personalId, skillId))
+type LibrarySkill = QueryOutput['skills']['library']['skills'][number]
+
+export function SkillsLibrary({
+  personalId,
+  skillId,
+  status,
+}: {
+  personalId: string
+  skillId?: string
+  status?: SkillStatus
+}) {
+  const library = useQuery(queryOptions.skills.library(personalId, skillId, status))
+  const setStatusMutation = useMutation(mutationOptions.skills.setStatus())
   const [filePath, setFilePath] = useState(skillRootFile)
+
+  function changeStatus(skill: LibrarySkill, enabled: boolean) {
+    setStatusMutation.mutate({
+      personalId,
+      skillId: skill.skillId,
+      revision: skill.revision,
+      enabled,
+    })
+  }
 
   if (library.isPending) {
     return (
@@ -45,32 +72,53 @@ export function SkillsLibrary({ personalId, skillId }: { personalId: string; ski
         aria-label="Skill library"
         className="min-h-0 min-w-0 border-b bg-muted/40 lg:overflow-y-auto lg:border-r lg:border-b-0"
       >
-        <h2 className="border-b px-4 py-4 text-sm font-semibold">{personalWorkspaceName}</h2>
+        <div className="space-y-3 border-b px-4 py-4">
+          <h2 className="text-sm font-semibold">{personalWorkspaceName}</h2>
+          <SkillStatusFilter status={library.data.status} />
+        </div>
         <ul className="space-y-1 p-3">
           {skills.map((skill) => {
             const active = skill.skillId === skillId
             return (
               <li key={skill.skillId}>
-                <Link
-                  to="/skills/$skillId"
-                  params={{ skillId: skill.skillId }}
-                  aria-current={active ? 'page' : undefined}
-                  aria-expanded={active}
-                  className={buttonVariants({
-                    variant: 'ghost',
-                    size: 'sm',
-                    className:
-                      'w-full justify-start gap-2 px-2 font-normal aria-current:bg-sidebar-accent aria-current:font-medium',
-                  })}
-                  onClick={() => {
-                    if (active) {
-                      setFilePath(skillRootFile)
-                    }
-                  }}
-                >
-                  <Icon name={active ? 'folderOpen' : 'folder'} className="text-muted-foreground" />
-                  <span className="truncate">{skill.name}</span>
-                </Link>
+                <div className="flex min-w-0 items-center gap-1">
+                  <Link
+                    to="/skills/$skillId"
+                    params={{ skillId: skill.skillId }}
+                    aria-current={active ? 'page' : undefined}
+                    aria-expanded={active}
+                    className={buttonVariants({
+                      variant: 'ghost',
+                      size: 'sm',
+                      className: cn(
+                        'min-w-0 flex-1 justify-start gap-2 px-2 font-normal aria-current:bg-sidebar-accent aria-current:font-medium',
+                        !skill.enabled && 'text-muted-foreground',
+                      ),
+                    })}
+                    onClick={() => {
+                      if (active) {
+                        setFilePath(skillRootFile)
+                      }
+                    }}
+                  >
+                    <Icon
+                      name={active ? 'folderOpen' : 'folder'}
+                      className="text-muted-foreground"
+                    />
+                    <span className="truncate">{skill.name}</span>
+                    {!skill.enabled && (
+                      <Badge variant="muted" className="ml-auto">
+                        Disabled
+                      </Badge>
+                    )}
+                  </Link>
+                  <SkillRowStatusAction
+                    name={skill.name}
+                    enabled={skill.enabled}
+                    pending={setStatusMutation.isPending}
+                    onChange={(enabled) => changeStatus(skill, enabled)}
+                  />
+                </div>
                 {active && files && (
                   <div className="mt-1 mb-2">
                     <SkillFileTree
@@ -91,14 +139,35 @@ export function SkillsLibrary({ personalId, skillId }: { personalId: string; ski
             <PageHeading
               title={selectedSkill.name}
               description={selectedSkill.description}
-              badge={<Badge variant="secondary">Enabled</Badge>}
+              badge={
+                <Badge variant={selectedSkill.enabled ? 'success' : 'muted'}>
+                  {selectedSkill.enabled ? 'Enabled' : 'Disabled'}
+                </Badge>
+              }
+              actions={
+                <SkillEnabledSwitch
+                  enabled={selectedSkill.enabled}
+                  pending={setStatusMutation.isPending}
+                  onChange={(enabled) => changeStatus(selectedSkill, enabled)}
+                />
+              }
+            />
+          </div>
+        )}
+        {setStatusMutation.error && (
+          <div className="p-4">
+            <QueryError
+              title="Skill status could not be changed"
+              message={setStatusMutation.error.message}
             />
           </div>
         )}
         {file && <SkillFileViewer key={file.path} file={file} />}
         {skills.length === 0 && (
           <p className="p-5 text-sm text-muted-foreground">
-            No skills yet. Ask your agent to create a skill in Patchbay.
+            {library.data.status === 'disabled'
+              ? 'No disabled skills.'
+              : 'No skills yet. Ask your agent to create a skill in Patchbay.'}
           </p>
         )}
       </div>

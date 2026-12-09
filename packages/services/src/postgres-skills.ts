@@ -1,14 +1,17 @@
 import { randomUUID } from 'node:crypto'
 import {
+  dashboardSkillSetStatusSchema,
   type SkillAccess,
   type SkillSummary,
   type skillCreateInputSchema,
   type skillGetInputSchema,
   skillLibraryInputSchema,
+  type skillSetStatusInputSchema,
 } from '@patchbay/contracts'
-import { OperationError } from '@patchbay/utils'
-import { and, eq, sql } from 'drizzle-orm'
+import { OperationError, tryCatch } from '@patchbay/utils'
+import { and, DrizzleQueryError, eq, sql } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
+import { DatabaseError } from 'pg'
 import type { ConsumerToolAuthority } from './consumer-tools.js'
 import { toolUnavailable } from './consumer-tools.js'
 import type { PostgresDatabase } from './postgres-database.js'
@@ -25,23 +28,31 @@ const skillSummaryColumns = {
   enabled: personalSkill.enabled,
 }
 
-function catalog(db: NodePgDatabase, workspaceId: string) {
+function catalog(db: NodePgDatabase, workspaceId: string, enabled: boolean) {
   return db
     .select(skillSummaryColumns)
     .from(personalSkill)
-    .where(and(eq(personalSkill.workspaceId, workspaceId), eq(personalSkill.enabled, true)))
+    .where(and(eq(personalSkill.workspaceId, workspaceId), eq(personalSkill.enabled, enabled)))
     .orderBy(personalSkill.id)
 }
 
-async function readBundle(db: NodePgDatabase, workspaceId: string, skillId: string) {
+function skillIdentity(workspaceId: string, skillId: string) {
+  return and(eq(personalSkill.workspaceId, workspaceId), eq(personalSkill.id, skillId))
+}
+
+async function readBundle(
+  db: NodePgDatabase,
+  workspaceId: string,
+  skillId: string,
+  enabled?: boolean,
+) {
   const [skill] = await db
     .select({ ...skillSummaryColumns, files: personalSkill.files })
     .from(personalSkill)
     .where(
       and(
-        eq(personalSkill.id, skillId),
-        eq(personalSkill.workspaceId, workspaceId),
-        eq(personalSkill.enabled, true),
+        skillIdentity(workspaceId, skillId),
+        enabled === undefined ? undefined : eq(personalSkill.enabled, enabled),
       ),
     )
   return skill
@@ -96,17 +107,17 @@ function linkSkill(skill: Omit<SkillSummary, 'dashboardUrl'>, origin: string): S
   return { ...skill, dashboardUrl: new URL(`/skills/${skill.skillId}`, origin).href }
 }
 
-export async function listClientSkills(db: NodePgDatabase, scope: SkillScope) {
-  const entries = await catalog(db, scope.workspaceId)
+export async function listClientSkills(db: NodePgDatabase, scope: SkillScope, enabled: boolean) {
+  const entries = await catalog(db, scope.workspaceId, enabled)
   return entries.map((entry) => linkSkill(entry, scope.dashboardOrigin))
 }
 
 export async function getClientSkill(
   db: NodePgDatabase,
   scope: SkillScope,
-  { skillId, revision }: typeof skillGetInputSchema._output,
+  { skillId, revision, status }: typeof skillGetInputSchema._output,
 ) {
-  const saved = await readBundle(db, scope.workspaceId, skillId)
+  const saved = await readBundle(db, scope.workspaceId, skillId, status === 'enabled')
   if (!saved) {
     throw toolUnavailable()
   }
@@ -123,7 +134,7 @@ export async function getClientSkill(
 export async function createClientSkill(
   db: NodePgDatabase,
   scope: SkillScope,
-  { files }: typeof skillCreateInputSchema._output,
+  { files, enabled }: typeof skillCreateInputSchema._output,
   assertCurrent: () => void,
 ) {
   const bundle = await validateSkillBundle(files)
@@ -135,7 +146,7 @@ export async function createClientSkill(
       id: randomUUID(),
       workspaceId: scope.workspaceId,
       revision: 1,
-      enabled: true,
+      enabled,
     })
     .onConflictDoNothing({
       target: [personalSkill.workspaceId, personalSkill.name],
@@ -152,33 +163,116 @@ export async function createClientSkill(
   return linkSkill(saved, scope.dashboardOrigin)
 }
 
+async function setStoredSkillStatus(
+  db: NodePgDatabase,
+  workspaceId: string,
+  { skillId, revision, enabled }: typeof skillSetStatusInputSchema._output,
+  assertCurrent?: () => void,
+) {
+  const target = skillIdentity(workspaceId, skillId)
+  const [current] = await db
+    .select(skillSummaryColumns)
+    .from(personalSkill)
+    .where(target)
+    .for('update')
+  assertCurrent?.()
+  if (!current) {
+    return undefined
+  }
+  if (current.revision !== revision) {
+    throw new OperationError(
+      'SKILL_REVISION_CHANGED',
+      'The skill changed. Check its current revision and try again.',
+    )
+  }
+  if (current.enabled === enabled) {
+    return current
+  }
+
+  const [error, saved] = await tryCatch(() =>
+    db
+      .update(personalSkill)
+      .set({ enabled, revision: revision + 1 })
+      .where(target)
+      .returning(skillSummaryColumns),
+  )
+  if (error) {
+    if (
+      error instanceof DrizzleQueryError &&
+      error.cause instanceof DatabaseError &&
+      error.cause.code === '23505' &&
+      error.cause.constraint === 'personal_skill_enabled_name'
+    ) {
+      throw new OperationError(
+        'SKILL_NAME_CONFLICT',
+        'An enabled skill already uses this name. Choose a different name or disable the other skill before enabling this one.',
+      )
+    }
+    throw error
+  }
+
+  assertCurrent?.()
+  return saved[0]
+}
+
+export async function setClientSkillStatus(
+  db: NodePgDatabase,
+  scope: SkillScope,
+  input: typeof skillSetStatusInputSchema._output,
+  assertCurrent: () => void,
+) {
+  const saved = await setStoredSkillStatus(db, scope.workspaceId, input, assertCurrent)
+  if (!saved) {
+    throw toolUnavailable()
+  }
+  return linkSkill(saved, scope.dashboardOrigin)
+}
+
+async function assertPersonalWorkspace(authority: UserClientAuthority, personalId: string) {
+  await authority.assert()
+  if (personalId !== authority.personalId) {
+    throw new OperationError(
+      'UNAUTHORIZED',
+      'Your GitHub session changed. Sign in again to see your Skills.',
+    )
+  }
+}
+
+function skillUnavailable() {
+  return new OperationError('SKILL_UNAVAILABLE', 'Skill not found in your Personal Workspace.')
+}
+
 export function createPostgresSkills(storage: PostgresDatabase) {
   return {
     library(authority: UserClientAuthority, input: unknown) {
       return storage.transaction(async (db) => {
-        await authority.assert()
-        const { personalId, skillId } = skillLibraryInputSchema.parse(input)
-        if (personalId !== authority.personalId) {
-          throw new OperationError(
-            'UNAUTHORIZED',
-            'Your GitHub session changed. Sign in again to see your Skills.',
-          )
-        }
-        const skills = await catalog(db, authority.personalId)
+        const { personalId, skillId, status } = skillLibraryInputSchema.parse(input)
+        await assertPersonalWorkspace(authority, personalId)
         const bundle = skillId ? await readBundle(db, authority.personalId, skillId) : undefined
         if (skillId && !bundle) {
-          throw new OperationError(
-            'SKILL_UNAVAILABLE',
-            'Skill not found in your Personal Workspace.',
-          )
+          throw skillUnavailable()
         }
+        const enabled = bundle?.enabled ?? status === 'enabled'
+        const skills = await catalog(db, authority.personalId, enabled)
         return {
+          status: enabled ? ('enabled' as const) : ('disabled' as const),
           skills,
           files: bundle?.files.map(({ path, content }) => ({
             ...readSkillFile({ path, content }),
             size: Buffer.byteLength(content, 'base64'),
           })),
         }
+      })
+    },
+    setStatus(authority: UserClientAuthority, input: unknown) {
+      return storage.transaction(async (db) => {
+        const { personalId, ...status } = dashboardSkillSetStatusSchema.parse(input)
+        await assertPersonalWorkspace(authority, personalId)
+        const saved = await setStoredSkillStatus(db, authority.personalId, status)
+        if (!saved) {
+          throw skillUnavailable()
+        }
+        return saved
       })
     },
   }
