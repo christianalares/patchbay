@@ -8,7 +8,7 @@ import { LoadingRows, QueryError } from '../dashboard/query-state'
 import { Icon } from '../icon'
 import { PageMain } from '../page'
 import { Badge } from '../ui/badge'
-import { Button } from '../ui/button'
+import { buttonVariants } from '../ui/button'
 import { SkillFileTree } from './skill-file-tree'
 
 export function SkillsLibrary({ personalId, skillId }: { personalId: string; skillId?: string }) {
@@ -17,14 +17,14 @@ export function SkillsLibrary({ personalId, skillId }: { personalId: string; ski
 
   if (library.isPending) {
     return (
-      <PageMain>
+      <PageMain className="p-4 sm:p-6">
         <LoadingRows label="Loading Skills…" />
       </PageMain>
     )
   }
   if (library.error) {
     return (
-      <PageMain>
+      <PageMain className="p-4 sm:p-6">
         <QueryError title="Skills could not be loaded" message={library.error.message} />
         {skillId && (
           <Link to="/skills" className="text-sm underline">
@@ -51,14 +51,17 @@ export function SkillsLibrary({ personalId, skillId }: { personalId: string; ski
             const active = skill.skillId === skillId
             return (
               <li key={skill.skillId}>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  nativeButton={false}
-                  render={<Link to="/skills/$skillId" params={{ skillId: skill.skillId }} />}
+                <Link
+                  to="/skills/$skillId"
+                  params={{ skillId: skill.skillId }}
                   aria-current={active ? 'page' : undefined}
                   aria-expanded={active}
-                  className="w-full justify-start gap-2 px-2 font-normal aria-current:bg-sidebar-accent aria-current:font-medium"
+                  className={buttonVariants({
+                    variant: 'ghost',
+                    size: 'sm',
+                    className:
+                      'w-full justify-start gap-2 px-2 font-normal aria-current:bg-sidebar-accent aria-current:font-medium',
+                  })}
                   onClick={() => {
                     if (active) {
                       setFilePath(skillRootFile)
@@ -67,7 +70,7 @@ export function SkillsLibrary({ personalId, skillId }: { personalId: string; ski
                 >
                   <Icon name={active ? 'folderOpen' : 'folder'} className="text-muted-foreground" />
                   <span className="truncate">{skill.name}</span>
-                </Button>
+                </Link>
                 {active && files && (
                   <div className="mt-1 mb-2">
                     <SkillFileTree

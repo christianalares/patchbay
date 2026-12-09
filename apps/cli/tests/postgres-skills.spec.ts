@@ -198,7 +198,8 @@ test('PostgreSQL Personal Skills save and read a complete bundle through OAuth',
       expect(await callSkillTool(mcp, get, { skillId: second.skillId, revision: 1 })).toMatchObject(
         { files: secondFiles },
       )
-      await tree.getByRole('link', { name: 'binary-fixture' }).click()
+      await page.reload()
+      await tree.getByRole('link', { name: 'binary-fixture' }).click({ timeout: 5000 })
       await expect(viewer.getByRole('heading', { name: 'SKILL.md' })).toBeVisible()
       await tree.getByRole('button', { name: 'fixture.bin' }).click()
       await expect(viewer).toContainText('fixture.bin')
