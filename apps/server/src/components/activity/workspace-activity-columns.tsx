@@ -9,9 +9,6 @@ import {
   sortFn_text,
   tableFeatures,
 } from '@tanstack/react-table'
-import claudeCodeLogo from '../../assets/client-logos/claude-code.svg'
-import codexLogo from '../../assets/client-logos/codex.svg'
-import raycastLogo from '../../assets/client-logos/raycast.svg'
 import type { QueryOutput } from '../../queries'
 import { ClientLabel } from '../dashboard/client-label'
 import { Icon } from '../icon'
@@ -22,12 +19,6 @@ import { CollapsibleTrigger } from '../ui/collapsible'
 export type WorkspaceActivityRow = QueryOutput['activity']['recent'][number] & {
   workspaceName: string
 }
-
-const clientIcons = new Map([
-  ['claudecode', claudeCodeLogo],
-  ['codex', codexLogo],
-  ['raycast', raycastLogo],
-])
 
 export const activityTableFeatures = tableFeatures({
   columnOrderingFeature,
@@ -61,15 +52,14 @@ export const activityColumns = column.columns([
     sortFn: 'text',
     cell: ({ row, getValue, table }) => {
       const { tool, connection, clientLogo, workspaceName, at } = row.original
-      const clientIcon = clientLogo ? clientIcons.get(clientLogo) : undefined
-
       return (
         <div className="min-w-0">
-          <div
-            data-monochrome={clientIcon === codexLogo || undefined}
-            className="flex min-w-0 [&_[title]]:min-w-0 dark:data-monochrome:[&_[data-slot=avatar-image]]:invert"
-          >
-            <ClientLabel label={getValue()} icon={clientIcon} />
+          <div className="flex min-w-0 [&_[title]]:min-w-0">
+            <ClientLabel
+              label={getValue()}
+              icon={clientLogo?.icon}
+              invertInDark={clientLogo?.invertInDark ?? false}
+            />
           </div>
           <div className="space-y-0.5 pt-1 text-xs text-muted-foreground @min-[54rem]:hidden">
             {table.getColumn('tool')?.getIsVisible() && (

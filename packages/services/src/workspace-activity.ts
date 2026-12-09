@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { activityClientMetadataSchema } from '@patchbay/contracts'
 import { isOperationError, tryCatch } from '@patchbay/utils'
-import { clientLogoNames } from './client-logo-catalog.js'
+import { catalogClientLogo, clientLogoNames } from './client-logo-catalog.js'
 import type { WorkspaceConnectionAuthority } from './connection-authority.js'
 
 export type WorkspaceCall = {
@@ -22,8 +22,6 @@ type Entry = WorkspaceCall &
     outcome: 'Completed' | 'Failed' | 'Outcome unknown'
   }
 
-const bundledClientLogos = new Set(['claudecode', 'codex', 'raycast'])
-
 export function createWorkspaceActivity(
   clientRegistration?: (
     id: string,
@@ -34,9 +32,7 @@ export function createWorkspaceActivity(
   async function clientLogo(id: string) {
     const [error, registration] = await tryCatch(() => clientRegistration?.(id))
 
-    return error
-      ? undefined
-      : clientLogoNames(registration).find((name) => bundledClientLogos.has(name))
+    return error ? null : catalogClientLogo(clientLogoNames(registration))
   }
 
   return {
