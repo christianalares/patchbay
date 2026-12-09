@@ -107,6 +107,9 @@ test('PostgreSQL Personal Skills save and read a complete bundle through OAuth',
       const list = await describeSkillTool(mcp, 'skills.list')
       const create = await describeSkillTool(mcp, 'skills.create')
       const get = await describeSkillTool(mcp, 'skills.get')
+      const sync = await describeSkillTool(mcp, 'skills.sync')
+      expect(create.description).toContain('skills.sync')
+      expect(await callSkillTool(mcp, sync)).toMatchObject({ version: 1 })
       const sharedTool = await findTool(mcp, shared.connectionId, 'search')
       const emptyResult = await callSkillTool(mcp, list)
       const empty = skillListOutputSchema.parse(emptyResult)
@@ -229,7 +232,10 @@ test('PostgreSQL Personal Skills save and read a complete bundle through OAuth',
       const first = skillListOutputSchema.parse(firstResult)
       expect(first).toMatchObject({ complete: false, nextCursor: expect.any(String) })
       const last = await callSkillTool(mcp, list, { limit: 1, cursor: first.nextCursor })
-      const ordered = [saved, second].sort((a, b) => a.skillId.localeCompare(b.skillId))
+      const ordered = [
+        { ...saved, localSyncName: 'memories-fixture' },
+        { ...second, localSyncName: 'binary-fixture' },
+      ].sort((a, b) => a.skillId.localeCompare(b.skillId))
       expect(first.entries).toEqual(ordered.slice(0, 1))
       expect(last).toEqual({ ...empty, entries: ordered.slice(1) })
       await expect(
@@ -262,6 +268,7 @@ test('PostgreSQL Personal Skills save and read a complete bundle through OAuth',
       expect((await discoverSkillTools(mcp)).map(({ toolName }) => toolName).sort()).toEqual([
         'skills.get',
         'skills.list',
+        'skills.sync',
       ])
       await assertToolDenied(mcp, create)
       expect(await callSkillTool(mcp, get, pinned)).toEqual(bundle)
@@ -269,6 +276,10 @@ test('PostgreSQL Personal Skills save and read a complete bundle through OAuth',
       expect(await discoverSkillTools(mcp)).toEqual([])
       await assertToolDenied(mcp, list)
       await assertToolDenied(mcp, get)
+      await assertToolDenied(mcp, sync)
+      await expect(
+        callSkillTool(mcp, get, { ...pinned, format: 'install-v1' }),
+      ).rejects.toMatchObject(mcpError('TOOL_UNAVAILABLE'))
       await expect(
         mcp.callTool({
           name: 'patchbay.call',
@@ -285,6 +296,7 @@ test('PostgreSQL Personal Skills save and read a complete bundle through OAuth',
       expect(await discoverSkillTools(mcp)).toEqual([])
       await assertToolDenied(mcp, list)
       await assertToolDenied(mcp, get)
+      await assertToolDenied(mcp, sync)
       await assertToolDenied(mcp, create)
       await setPersonalWorkspaceAllowed(page, true)
       expect(await callSkillTool(mcp, get, pinned)).toEqual(bundle)
@@ -312,9 +324,13 @@ test('PostgreSQL Personal Skills save and read a complete bundle through OAuth',
           await openSkillsAccess(other, url, 'Other Skills Client')
           await changeSkillsAccess(other, 'Write')
           const otherGet = await describeSkillTool(otherMcp, 'skills.get')
-          await expect(callSkillTool(otherMcp, otherGet, pinned)).rejects.toMatchObject(
-            mcpError('TOOL_UNAVAILABLE'),
-          )
+          const otherList = await describeSkillTool(otherMcp, 'skills.list')
+          const otherCatalog = await callSkillTool(otherMcp, otherList)
+          expect(otherCatalog).toMatchObject({ complete: true, entries: [] })
+          expect(otherCatalog).not.toMatchObject({ scopeId: empty.scopeId })
+          await expect(
+            callSkillTool(otherMcp, otherGet, { ...pinned, format: 'install-v1' }),
+          ).rejects.toMatchObject(mcpError('TOOL_UNAVAILABLE'))
           await other.goto(saved.dashboardUrl)
           await expect(other.getByRole('alert')).toContainText(
             'Skill not found in your Personal Workspace',
@@ -330,7 +346,7 @@ test('PostgreSQL Personal Skills save and read a complete bundle through OAuth',
       await app.restart()
       expect(await callSkillTool(mcp, get, pinned)).toEqual(bundle)
       expect(await callSkillTool(mcp, list)).toMatchObject({
-        entries: expect.arrayContaining([saved]),
+        entries: expect.arrayContaining([{ ...saved, localSyncName: 'memories-fixture' }]),
         complete: true,
       })
     } finally {

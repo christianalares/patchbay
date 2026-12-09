@@ -251,7 +251,7 @@ test('a Write Client renames and replaces a complete skill revision', async ({
           expect(archivedBundle).toMatchObject({ ...archived, files: archiveFiles })
           const catalogResult = await callSkillTool(mcp, list)
           const { entries } = skillListOutputSchema.parse(catalogResult)
-          expect(entries).toContainEqual(archived)
+          expect(entries).toContainEqual({ ...archived, localSyncName: 'fixture-notes-archive' })
           expect(entries).not.toContainEqual(expect.objectContaining({ name: revised.name }))
         })
 

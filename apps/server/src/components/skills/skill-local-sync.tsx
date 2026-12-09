@@ -1,4 +1,4 @@
-import { localSkillName, skillNameSchema } from '@patchbay/contracts'
+import { localSkillName } from '@patchbay/contracts'
 import { Badge } from '../ui/badge'
 
 export function SkillLocalSyncBadge({ prefix }: { prefix: string | null }) {
@@ -12,19 +12,19 @@ export function SkillLocalSyncBadge({ prefix }: { prefix: string | null }) {
 }
 
 export function SkillLocalSyncName({ name, prefix }: { name: string; prefix: string | null }) {
-  if (!prefix) {
+  const localName = localSkillName(name, prefix)
+  if (!prefix && localName) {
     return null
   }
 
-  const localName = localSkillName(name, prefix)
   return (
     <dl className="mt-3 text-sm">
       <dt className="font-medium">Local sync name</dt>
-      <dd className="wrap-anywhere">{localName}</dd>
+      {localName && <dd className="wrap-anywhere">{localName}</dd>}
       <dd className="text-muted-foreground">
-        {skillNameSchema.safeParse(localName).success
+        {localName
           ? 'Name for the next sync.'
-          : 'Too long for the next sync. Shorten the prefix or rename the skill.'}
+          : 'No portable name for the next sync. Change the prefix or rename the skill.'}
       </dd>
     </dl>
   )

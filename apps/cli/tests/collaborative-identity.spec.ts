@@ -300,6 +300,7 @@ async function browseWorkspaceLibrary(installation: Installation, page: Page, po
             'connections.list',
             'skills.list',
             'skills.get',
+            'skills.sync',
             'skills.create',
             'skills.update',
             'skills.set_status',

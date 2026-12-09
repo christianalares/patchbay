@@ -575,6 +575,20 @@ async function rehearseRestore(browser: Browser) {
     const restoredBundle = skillGetOutputSchema.parse(restoredSkillResult)
     expect(restoredBundle).toEqual({ ...originalBundle, scopeId: expect.any(String) })
     expect(restoredBundle.scopeId).not.toBe(originalBundle.scopeId)
+    const restoredInstallResult = await callSkillTool(freshMcp, freshSkillGet, {
+      ...pinnedSkill,
+      format: 'install-v1',
+    })
+    const restoredInstall = skillGetOutputSchema.parse(restoredInstallResult)
+    expect(restoredInstall).toMatchObject({
+      ...pinnedSkill,
+      scopeId: restoredBundle.scopeId,
+      localSyncName: 'pb-memories-fixture',
+    })
+    expect(restoredInstall.files[0]?.content).toContain(
+      `patchbay-scope: "${restoredBundle.scopeId}"`,
+    )
+    expect(restoredInstall.files[1]).toEqual(skillFiles[1])
     await retainClientAuthorization(target, fresh.client.id)
     const restricted = await freshMcp.callTool({ name: 'patchbay.search', arguments: {} })
     expect(restricted.structuredContent).toMatchObject({ items: [] })

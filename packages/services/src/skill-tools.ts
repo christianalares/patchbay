@@ -1,20 +1,25 @@
 import { createHmac } from 'node:crypto'
 import {
   builtInPatchbayConnection,
+  localSkillName,
   type SkillAccess,
   type SkillStatus,
   skillCreateInputSchema,
   skillCreateOutputSchema,
   skillGetInputSchema,
   skillGetOutputSchema,
+  skillInstallFormat,
   skillListInputSchema,
   skillListOutputSchema,
   skillSetStatusInputSchema,
   skillSetStatusOutputSchema,
+  skillSyncInputSchema,
+  skillSyncOutputSchema,
   skillUpdateInputSchema,
   skillUpdateOutputSchema,
   type toolCallSchema,
 } from '@patchbay/contracts'
+import { OperationError } from '@patchbay/utils'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import { z } from 'zod'
 import type { createConsumerCoordinator } from './consumer-coordinator.js'
@@ -34,6 +39,8 @@ import {
   setClientSkillStatus,
   updateClientSkill,
 } from './postgres-skills.js'
+import { prepareLocalSkillBundle } from './skill-bundles.js'
+import { skillSyncWorkflow } from './skill-sync-workflow.js'
 import { toolDefinitionFingerprint } from './tool-fingerprint.js'
 import { toolSearchPage } from './tool-search-page.js'
 import { clientAllowsWorkspace } from './user-client-authorizations.js'
@@ -71,13 +78,7 @@ const listTool = skillTool(
   '4a5578ac-f045-4fc6-84f4-d41ce5ec93d5',
   'skills.list',
   'List Enabled skills in your Personal Workspace by default. Write access permits an explicit Disabled list with status: "disabled". ' +
-    'Follow nextCursor until complete is true. Use skills.get with the listed skillId, revision and status to read its files. ' +
-    'When the User asks for local sync, fetch the Enabled catalog and write a JSON file in a private temporary directory with version: 1 and sources. ' +
-    'Each selected Patchbay MCP entry supplies a stable sourceKey that identifies this Client setup and entry, ordered pages of { requestCursor, result }, and bundles. ' +
-    'Use the exact structured results from skills.list as result and from skills.get as bundles. The first requestCursor is null. ' +
-    'For an unavailable entry provide sourceKey and unavailable: true. ' +
-    'Run patchbay skills sync --from FILE and remove the temporary input afterward. Codex uses ~/.agents/skills on first use. ' +
-    'For another Client, confirm its absolute Skills directory with the User and pass --directory PATH. Relist and fetch fresh pinned bundles if the catalog changes.',
+    'Follow nextCursor until complete is true. Use skills.get with the listed skillId, revision and status to read its files.',
   skillListInputSchema,
   skillListOutputSchema,
   'read-only',
@@ -85,13 +86,22 @@ const listTool = skillTool(
 const getTool = skillTool(
   '323238d4-2813-44a3-8d90-939597a343bc',
   'skills.get',
-  'Read the exact files of one skill at a specific revision in your Personal Workspace. Defaults to Enabled skills. Write access permits an explicit Disabled read with status: "disabled".',
+  'Read the exact authored files of one skill at a specific revision in your Personal Workspace. Defaults to Enabled skills. Write access permits an explicit Disabled read with status: "disabled". ' +
+    `Set format to "${skillInstallFormat}" to prepare an Enabled bundle for local installation using skills.sync.`,
   skillGetInputSchema,
   skillGetOutputSchema,
   'read-only',
 )
+const syncTool = skillTool(
+  '8561bcd3-fffc-4f22-8322-c562c2676156',
+  'skills.sync',
+  'Read the workflow for syncing your Enabled Patchbay skills with the Client’s local filesystem capabilities. Use it when the User explicitly requests or accepts a sync.',
+  skillSyncInputSchema,
+  skillSyncOutputSchema,
+  'read-only',
+)
 const offerLocalSync =
-  ' After a successful save, if you can run local sync, offer to sync the local Skills directory using skills.list. Proceed only if the User accepts.'
+  ' After a successful save, if you can sync local skills, offer to sync using skills.sync. Proceed only if the User accepts.'
 const createTool = skillTool(
   '70eb307c-354e-4e16-9be6-dc74bfe731e1',
   'skills.create',
@@ -118,7 +128,7 @@ const setStatusTool = skillTool(
   skillSetStatusOutputSchema,
   'mutating',
 )
-export const skillTools = [listTool, getTool, createTool, updateTool, setStatusTool]
+export const skillTools = [listTool, getTool, syncTool, createTool, updateTool, setStatusTool]
 
 function permittedSkillTools(access: SkillAccess) {
   if (access === 'none') {
@@ -230,6 +240,10 @@ export function createSkillToolService(
           assertLiveSkillAuthority(context, auth, assertCurrent)
         }
         assertLive()
+        if (tool === syncTool) {
+          parseInput(skillSyncInputSchema, args.arguments)
+          return skillSyncWorkflow
+        }
         if (tool === createTool) {
           return createClientSkill(
             db,
@@ -257,16 +271,42 @@ export function createSkillToolService(
         if (tool === getTool) {
           const input = parseInput(skillGetInputSchema, args.arguments)
           requireSkillStatusAccess(input.status, access)
+          if (input.format && input.status !== 'enabled') {
+            throw invalidToolInput()
+          }
+
           const bundle = await getClientSkill(db, toolScope, input)
+          const authored = { ...scope(context), ...bundle }
+          if (input.format) {
+            const prefix = await readSkillLocalSyncPrefix(db, auth.workspaceId)
+            const localSyncName = localSkillName(authored.name, prefix)
+            if (!localSyncName) {
+              throw new OperationError(
+                'INPUT_INVALID',
+                'This skill has no portable local sync name. Shorten the prefix or rename the skill.',
+              )
+            }
+
+            const files = await prepareLocalSkillBundle(authored.files, localSyncName, authored)
+            assertLive()
+            return { ...authored, format: input.format, localSyncName, files }
+          }
+
           assertLive()
-          return { ...scope(context), ...bundle }
+          return authored
         }
 
         const input = parseInput(skillListInputSchema, args.arguments)
         requireSkillStatusAccess(input.status, access)
-        const entries = await listClientSkills(db, toolScope, input.status === 'enabled')
+        const skills = await listClientSkills(db, toolScope, input.status === 'enabled')
         const localSyncPrefix =
           input.status === 'enabled' ? await readSkillLocalSyncPrefix(db, auth.workspaceId) : null
+        const entries =
+          input.status === 'enabled'
+            ? skills.map((skill) => {
+                return { ...skill, localSyncName: localSkillName(skill.name, localSyncPrefix) }
+              })
+            : skills
         const binding = JSON.stringify([
           context.authorizationId,
           context.resource,

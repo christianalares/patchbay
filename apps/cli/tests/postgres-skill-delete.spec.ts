@@ -44,6 +44,7 @@ test('PostgreSQL Skills confirm deletion of the chosen disabled bundle', async (
     'skills.get',
     'skills.list',
     'skills.set_status',
+    'skills.sync',
     'skills.update',
   ])
   const create = await describeSkillTool(mcp, 'skills.create')
