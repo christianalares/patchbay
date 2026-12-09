@@ -5,6 +5,7 @@ import {
   type SkillActionEvidence,
   type SkillSourceAuthority,
   type SkillSourceEvidence,
+  type SkillSyncJournal,
   type SkillSyncManifest,
   type SkillWithdrawal,
   skillIdentity,
@@ -26,7 +27,6 @@ function authorityOf({ sourceKey, installationId, scopeId, workspaceId }: SkillS
 
 export function selectSkillSources(saved: SkillSourceEvidence[], selection: SourceSelection) {
   const selected = new Map(saved.map((source) => [source.sourceKey, source]))
-  const rebound: SkillSourceAuthority[] = []
   for (const key of selection.remove) {
     selected.delete(key)
   }
@@ -47,9 +47,6 @@ export function selectSkillSources(saved: SkillSourceEvidence[], selection: Sour
       continue
     }
 
-    if (changedAuthority) {
-      rebound.push(authorityOf(previous))
-    }
     selected.set(evidence.sourceKey, evidence)
     accepted.push(source)
   }
@@ -60,7 +57,7 @@ export function selectSkillSources(saved: SkillSourceEvidence[], selection: Sour
     }),
     accepted,
     remove: selection.remove,
-    rebound,
+    rebind: selection.rebind,
     unavailable,
   }
 }
@@ -145,10 +142,7 @@ export function planSkillSync(
 ) {
   const claims = catalogClaims(selected)
   const installed = new Map((before?.installed ?? []).map((skill) => [skillIdentity(skill), skill]))
-  const currentAuthorities = [
-    ...selected.rebound,
-    ...selected.accepted.map(({ binding }) => authorityOf(binding)),
-  ]
+  const currentAuthorities = selected.accepted.map(({ binding }) => authorityOf(binding))
   const former = withdrawalAuthorities(before)
   const actions: SkillAction[] = []
   const unchanged: InstalledSkill[] = []
@@ -165,7 +159,12 @@ export function planSkillSync(
     const confirmed = authorities.some((authority) => {
       return (
         selected.remove.has(authority.sourceKey) ||
-        currentAuthorities.some((current) => isDeepStrictEqual(current, authority))
+        currentAuthorities.some((current) => {
+          return (
+            isDeepStrictEqual(current, authority) ||
+            (current.sourceKey === authority.sourceKey && selected.rebind.has(current.sourceKey))
+          )
+        })
       )
     })
     if (confirmed) {
@@ -206,4 +205,35 @@ export function planSkillSync(
   }
 
   return { actions: orderSkillActions(actions), unchanged, conflicts, withdrawals }
+}
+
+export function supportsPendingAction(pending: SkillSyncJournal, selection: SourceSelection) {
+  const selected = selectSkillSources(pending.before?.sources ?? [], selection)
+  const plan = planSkillSync(pending.before, selected)
+  const proposed = plan.actions.some(({ before, after }) => {
+    return isDeepStrictEqual({ before, after }, pending.action)
+  })
+  const { after } = pending.action
+  if (!proposed || !after) {
+    return proposed
+  }
+
+  const identity = skillIdentity(after)
+  const original = pending.after.sources.filter(({ installationId, entries }) => {
+    return entries.some(({ skillId }) => installedIdentity(installationId, skillId) === identity)
+  })
+  return selected.accepted.some(({ binding, entries }) => {
+    const contributes = entries.some(({ evidence }) => {
+      return installedIdentity(binding.installationId, evidence.skillId) === identity
+    })
+    return (
+      contributes &&
+      original.some((source) => {
+        return (
+          isDeepStrictEqual(authorityOf(source), authorityOf(binding)) ||
+          (source.sourceKey === binding.sourceKey && selection.rebind.has(binding.sourceKey))
+        )
+      })
+    )
+  })
 }

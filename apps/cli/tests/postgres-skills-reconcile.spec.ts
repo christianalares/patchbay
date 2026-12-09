@@ -377,6 +377,32 @@ test('a complete OAuth Skills catalog reconciles revisions of the same installed
     const noSources = await sync([], ['--remove-source', otherKey])
     expect(noSources.code, noSources.stderr).toBe(0)
     await expect(stat(primaryPath)).rejects.toMatchObject({ code: 'ENOENT' })
+
+    const restored = await sync([primary])
+    expect(restored.code, restored.stderr || restored.stdout).toBe(0)
+    await writeFile(primaryPath, 'Edited before rebinding\n')
+    await callSkillTool(mcp, setStatus, {
+      skillId: replacement.skillId,
+      revision: replacement.revision,
+      enabled: false,
+    })
+    const newEmpty = await catalog(alternate)
+    expect(newEmpty.bundles).toEqual([])
+    const edited = await sync([newEmpty], ['--rebind-source', primary.sourceKey])
+    expect(edited.code, edited.stderr).toBe(1)
+    expect(JSON.parse(edited.stdout).conflicts).toMatchObject([{ skillId: replacement.skillId }])
+    const reboundBeforeCleanup = await readFile(manifestPath, 'utf8')
+    expect(JSON.parse(reboundBeforeCleanup).sources).toMatchObject([
+      { scopeId: newEmpty.pages[0]?.result.scopeId },
+    ])
+    await writeFile(primaryPath, loader)
+    const withoutConfirmation = await sync([newEmpty])
+    expect(withoutConfirmation.code, withoutConfirmation.stderr).toBe(0)
+    const preserved = await readFile(primaryPath, 'utf8')
+    expect(preserved).toBe(loader)
+    const confirmed = await sync([newEmpty], ['--rebind-source', primary.sourceKey])
+    expect(confirmed.code, confirmed.stderr || confirmed.stdout).toBe(0)
+    await expect(stat(primaryPath)).rejects.toMatchObject({ code: 'ENOENT' })
   })
 
   await test.step('a managed rename can use a destination another rename vacates', async () => {
@@ -426,7 +452,11 @@ test('a later CLI sync recovers a killed rename and preserves conflicting local 
 }) => {
   test.setTimeout(90_000)
   await using cleanup = new AsyncDisposableStack()
-  const { mcp, update, skill, catalog, sync } = await skillSyncFixture(page, installation, cleanup)
+  const { mcp, create, update, skill, catalog, sync } = await skillSyncFixture(
+    page,
+    installation,
+    cleanup,
+  )
   const before = await catalog()
   const oldName = 'memories-fixture'
   const newName = 'recovered-fixture'
@@ -439,7 +469,8 @@ test('a later CLI sync recovers a killed rename and preserves conflicting local 
   const conflicting = join(installation.directory, 'conflicting')
   const committed = join(installation.directory, 'committed')
   const replacedParent = join(installation.directory, 'replaced-parent')
-  for (const root of [applied, resumable, conflicting, committed, replacedParent]) {
+  const pendingLock = join(installation.directory, 'pending-lock')
+  for (const root of [applied, resumable, conflicting, committed, replacedParent, pendingLock]) {
     const initialized = await sync(root, [before])
     expect(initialized.code, initialized.stderr || initialized.stdout).toBe(0)
   }
@@ -456,7 +487,7 @@ test('a later CLI sync recovers a killed rename and preserves conflicting local 
 
   async function crash(
     root: string,
-    when: 'files-published' | 'old-path-retired' | 'manifest-published',
+    when: 'files-published' | 'old-path-retired' | 'manifest-published' | 'lock-published',
     source = after,
   ) {
     const file = join(installation.directory, `${when}.mjs`)
@@ -466,6 +497,14 @@ test('a later CLI sync recovers a killed rename and preserves conflicting local 
 import fs from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 const rename = fs.renameSync
+const link = fs.linkSync
+fs.linkSync = (from, to) => {
+  const result = link(from, to)
+  if (${JSON.stringify(when)} === 'lock-published' && to === '.patchbay-skills.lock') {
+    process.kill(process.pid, 'SIGKILL')
+  }
+  return result
+}
 fs.renameSync = (from, to) => {
   const touchesManifest = to === ${JSON.stringify(manifestName)}
   if (${JSON.stringify(when)} === 'files-published' && touchesManifest) {
@@ -484,16 +523,17 @@ syncBuiltinESMExports()
     const killed = await sync(root, [source], [], `--import ${pathToFileURL(file).href}`)
     expect(killed.signal, killed.stderr || killed.stdout).toBe('SIGKILL')
     const lock = await lstat(join(root, '.patchbay-skills.lock'))
-    expect(lock.isDirectory()).toBe(true)
+    expect(lock.isFile()).toBe(true)
   }
 
-  async function expectRecovered(root: string) {
+  async function expectRecovered(root: string, extra?: string) {
     const ownership = await readFile(join(root, manifestName), 'utf8')
-    expect(JSON.parse(ownership).installed).toMatchObject([
-      { skillId: skill.skillId, revision: 2, path: newName },
-    ])
+    const expected = [{ skillId: skill.skillId, revision: 2, path: newName }]
+    expect(JSON.parse(ownership).installed).toEqual(
+      expect.arrayContaining(expected.map((entry) => expect.objectContaining(entry))),
+    )
     const files = await readdir(root)
-    expect(files.sort()).toEqual([manifestName, newName])
+    expect(files.sort()).toEqual([manifestName, newName, ...(extra ? [extra] : [])].sort())
     const supportingFile = await readFile(join(root, newName, 'agents/openai.yaml'), 'utf8')
     expect(supportingFile).toBe('interface:\n  display_name: Fixture memories\n')
   }
@@ -522,9 +562,30 @@ syncBuiltinESMExports()
     await expect(stat(join(resumable, newFile))).rejects.toMatchObject({ code: 'ENOENT' })
     const uncommitted = await readFile(join(resumable, manifestName), 'utf8')
     expect(uncommitted).toBe(previous)
-    const recovered = await sync(resumable, [after])
+    const extra = 'unrelated-fixture'
+    const extraFiles = skillFiles.map((file) => {
+      return { ...file, content: file.content.replace('name: memories-fixture', `name: ${extra}`) }
+    })
+    const created = await callSkillTool(mcp, create, { files: extraFiles })
+    const extraSkill = skillCreateOutputSchema.parse(created)
+    const refreshed = await catalog()
+    const recovered = await sync(resumable, [refreshed])
     expect(recovered.code, recovered.stderr || recovered.stdout).toBe(0)
-    await expectRecovered(resumable)
+    await expectRecovered(resumable, extra)
+    const setStatus = await describeSkillTool(mcp, 'skills.set_status', 'mutating')
+    await callSkillTool(mcp, setStatus, {
+      skillId: extraSkill.skillId,
+      revision: extraSkill.revision,
+      enabled: false,
+    })
+  })
+
+  await test.step('death immediately after the exclusive lock claim leaves a recoverable owner', async () => {
+    const current = await catalog()
+    await crash(pendingLock, 'lock-published', current)
+    const recovered = await sync(pendingLock, [current])
+    expect(recovered.code, recovered.stderr || recovered.stdout).toBe(0)
+    await expectRecovered(pendingLock)
   })
 
   await test.step('the committed rename cleans up without rewriting the manifest', async () => {

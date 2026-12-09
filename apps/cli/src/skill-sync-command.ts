@@ -1,7 +1,7 @@
 import { realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
-import { isDeepStrictEqual, parseArgs } from 'node:util'
+import { parseArgs } from 'node:util'
 import { OperationError, tryCatch } from '@patchbay/utils'
 import { z } from 'zod'
 import {
@@ -19,7 +19,12 @@ import {
 } from './skill-sync-files.js'
 import { verifySkillSyncInput } from './skill-sync-input.js'
 import { withSkillSyncLock } from './skill-sync-lock.js'
-import { planSkillSync, type SkillConflict, selectSkillSources } from './skill-sync-plan.js'
+import {
+  planSkillSync,
+  type SkillConflict,
+  selectSkillSources,
+  supportsPendingAction,
+} from './skill-sync-plan.js'
 import { publishManifest, publishSkillAction, recoverSkillSync } from './skill-sync-publication.js'
 import { installedFilesMatch } from './skill-sync-tree.js'
 
@@ -201,16 +206,7 @@ export async function skillSyncCommand([command, ...args]: string[]) {
     let current = await recoverSkillSync(
       directory,
       { manifest: before, text: beforeText },
-      (pending) => {
-        const selected = selectSkillSources(pending.before?.sources ?? [], selection)
-        const plan = planSkillSync(pending.before, selected)
-        return (
-          isDeepStrictEqual(selected.sources, pending.after.sources) &&
-          plan.actions.some(({ before, after }) => {
-            return isDeepStrictEqual({ before, after }, pending.action)
-          })
-        )
-      },
+      (pending) => supportsPendingAction(pending, selection),
       assertRoot,
     )
 

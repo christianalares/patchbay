@@ -55,9 +55,9 @@ function sameFile(expected: Stats | undefined, current: Stats | undefined) {
 }
 
 function treeChanged(error: Error) {
-  return ['ENOENT', 'ENOTDIR', 'ELOOP', 'SKILL_SYNC_PATH_CHANGED'].some((code) =>
-    hasCode(error, code),
-  )
+  return ['ENOENT', 'ENOTDIR', 'ELOOP', 'SKILL_SYNC_PATH_CHANGED'].some((code) => {
+    return hasCode(error, code)
+  })
 }
 
 function checkedFile(path: string, hash: string) {

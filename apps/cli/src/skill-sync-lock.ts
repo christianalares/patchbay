@@ -1,20 +1,22 @@
 import { randomUUID } from 'node:crypto'
 import {
+  closeSync,
+  constants,
+  fstatSync,
+  linkSync,
   lstatSync,
-  mkdirSync,
-  readdirSync,
+  openSync,
+  readFileSync,
   realpathSync,
-  rmdirSync,
   type Stats,
   unlinkSync,
   writeFileSync,
 } from 'node:fs'
-import { join } from 'node:path'
 import { OperationError, tryCatch } from '@patchbay/utils'
 import { hasCode } from './skill-sync-files.js'
 
 const lockPath = '.patchbay-skills.lock'
-const ownerPattern = /^owner-([1-9][0-9]*)-[a-f0-9-]{36}$/
+const ownerPattern = /^owner-([1-9][0-9]*)-([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/
 
 export function sameDirectory(left: Stats, right: Stats | undefined) {
   return !!right?.isDirectory() && left.dev === right.dev && left.ino === right.ino
@@ -40,82 +42,123 @@ function syncLocked() {
   )
 }
 
-function removeLockOwner(path: string, directory: Stats, owner: string) {
-  const target = join(process.cwd(), path)
-  const current = lstatSync(target, { throwIfNoEntry: false })
-  if (!sameDirectory(directory, current)) {
-    return
-  }
+type Owner = { path: string; pid: number; nonce: string; inode: Stats }
 
-  const removed = withPinnedDirectory(target, directory, () => {
-    if (!lstatSync(owner, { throwIfNoEntry: false })?.isFile()) {
-      return false
-    }
-    unlinkSync(owner)
-    return true
-  })
-  const remaining = lstatSync(target, { throwIfNoEntry: false })
-  if (removed && sameDirectory(directory, remaining)) {
-    rmdirSync(path)
-  }
-}
-
-function releaseDeadLock() {
-  const info = lstatSync(lockPath, { throwIfNoEntry: false })
+function readOwner(path: string): Owner | undefined {
+  const info = lstatSync(path, { throwIfNoEntry: false })
   if (!info) {
-    return
+    return undefined
   }
-  if (!info.isDirectory()) {
+  if (!info.isFile() || info.size > 80) {
     throw syncLocked()
   }
 
-  const path = join(process.cwd(), lockPath)
-  const owners = withPinnedDirectory(path, info, () => readdirSync('.'))
-  const [owner] = owners
-  const pid = owner && ownerPattern.exec(owner)?.[1]
-  if (owners.length !== 1 || !owner || !pid) {
-    throw syncLocked()
-  }
-
+  const descriptor = openSync(
+    path,
+    constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+  )
   try {
-    process.kill(Number(pid), 0)
-  } catch (error) {
-    if (error instanceof Error && hasCode(error, 'ESRCH')) {
-      removeLockOwner(lockPath, info, owner)
-      return
+    const inode = fstatSync(descriptor)
+    const token = readFileSync(descriptor, 'utf8')
+    const match = ownerPattern.exec(token)
+    const pid = Number(match?.[1])
+    const nonce = match?.[2]
+    if (!inode.isFile() || !Number.isSafeInteger(pid) || !nonce || !sameInode(info, inode)) {
+      throw syncLocked()
     }
+    return { path, pid, nonce, inode }
+  } finally {
+    closeSync(descriptor)
   }
-  throw syncLocked()
 }
 
-async function lockSkillDirectory<T>(assertRoot: () => void, run: () => Promise<T>) {
-  const owner = `owner-${process.pid}-${randomUUID()}`
-  const claim = () => {
-    assertRoot()
-    mkdirSync(lockPath, { mode: 0o700 })
+function sameInode(left: Stats, right: Stats | undefined) {
+  return right?.dev === left.dev && right.ino === left.ino
+}
+
+function ownerStillPresent({ path, inode, nonce }: Owner) {
+  const observed = readOwner(path)
+  return observed?.nonce === nonce && sameInode(inode, observed.inode)
+}
+
+function removeOwnFile(path: string, inode: Stats) {
+  const current = lstatSync(path, { throwIfNoEntry: false })
+  if (current?.isFile() && sameInode(inode, current)) {
+    unlinkSync(path)
   }
-  const [error] = await tryCatch(claim)
-  if (error) {
+}
+
+function stagedOwnerPath(nonce: string) {
+  return `.patchbay-skills-lock-owner-${nonce}`
+}
+
+function ownerExited({ pid }: Owner) {
+  try {
+    process.kill(pid, 0)
+    return false
+  } catch (error) {
+    return error instanceof Error && hasCode(error, 'ESRCH')
+  }
+}
+
+async function claimLock(candidate: Owner, assertRoot: () => void) {
+  let path = lockPath
+  const lineage: Owner[] = []
+  while (true) {
+    assertRoot()
+    const [error] = await tryCatch(() => linkSync(candidate.path, path))
+    if (!error) {
+      const current = { ...candidate, path }
+      // A predecessor may have released the chain just before our link succeeded.
+      if (!lineage.every(ownerStillPresent)) {
+        removeOwnFile(path, current.inode)
+        throw syncLocked()
+      }
+      return [...lineage, current]
+    }
     if (!hasCode(error, 'EEXIST')) {
       throw error
     }
-    releaseDeadLock()
-    const [claimed] = await tryCatch(claim)
-    if (claimed) {
-      throw hasCode(claimed, 'EEXIST') ? syncLocked() : claimed
-    }
-  }
 
+    const incumbent = readOwner(path)
+    if (!incumbent) {
+      continue
+    }
+    if (!ownerExited(incumbent)) {
+      throw syncLocked()
+    }
+
+    // Contenders for an exited owner elect one successor with an exclusive link.
+    // Keep the old record until the live successor is finished with the destination.
+    lineage.push(incumbent)
+    path = `.patchbay-skills.lock-after-${incumbent.nonce}`
+  }
+}
+
+async function lockSkillDirectory<T>(assertRoot: () => void, run: () => Promise<T>) {
+  const nonce = randomUUID()
+  const path = stagedOwnerPath(nonce)
+  const pid = process.pid
   assertRoot()
-  const info = lstatSync(lockPath)
+  writeFileSync(path, `owner-${pid}-${nonce}`, { flag: 'wx', mode: 0o600, flush: true })
+  const inode = lstatSync(path)
+  let lease: Owner[] = []
   try {
-    withPinnedDirectory(join(process.cwd(), lockPath), info, () => {
-      writeFileSync(owner, '', { flag: 'wx', mode: 0o600 })
-    })
+    lease = await claimLock({ path, pid, nonce, inode }, assertRoot)
+    assertRoot()
+    removeOwnFile(path, inode)
     return await run()
   } finally {
     assertRoot()
-    removeLockOwner(lockPath, info, owner)
+    // Release the root record first while the live successor still excludes all
+    // contenders following the old chain. Those contenders recheck the lineage.
+    for (const owner of lease) {
+      if (ownerStillPresent(owner)) {
+        removeOwnFile(owner.path, owner.inode)
+        removeOwnFile(stagedOwnerPath(owner.nonce), owner.inode)
+      }
+    }
+    removeOwnFile(path, inode)
   }
 }
 
