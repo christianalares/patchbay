@@ -2,6 +2,7 @@ import {
   clientGrantSavePath,
   type clientGrantSaveSchema,
   type clientGrantTargetSchema,
+  type clientSkillAccessSchema,
   type clientWorkspaceAccessSchema,
   type clientWorkspaceLimitSchema,
   failureSchema,
@@ -154,6 +155,23 @@ export function renamePersonalAuthorization() {
           queryOptions.consumer.clientGrantEditor({ personalId, authorizationId }),
         ),
       ])
+    },
+  })
+}
+export function setClientSkillAccess() {
+  return mutationOptions({
+    mutationFn: async (input: typeof clientSkillAccessSchema._input) => {
+      const result = await serverFns.consumer.setClientSkillAccess({
+        data: input,
+        headers: { 'X-Patchbay-Request': '1' },
+      })
+
+      return unwrapRequestResult(result)
+    },
+    onSuccess: (_data, { personalId, authorizationId }, _result, context) => {
+      return context.client.invalidateQueries(
+        queryOptions.consumer.clientGrantEditor({ personalId, authorizationId }),
+      )
     },
   })
 }

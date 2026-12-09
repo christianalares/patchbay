@@ -45,6 +45,7 @@ const collaborativeDashboardPages = [
   '/connections/patchbay/tools',
   '/connections/new',
   '/connections/new/destination',
+  '/skills',
   '/activity',
   '/workspaces',
   '/clients',
@@ -53,6 +54,7 @@ const collaborativeDashboardPages = [
 export function isCollaborativeDashboardPage(path: string) {
   return (
     collaborativeDashboardPages.includes(path) ||
+    /^\/skills\/[0-9a-fA-F-]{36}$/.test(path) ||
     /^\/clients\/[A-Za-z0-9_-]{1,256}\/access$/.test(path)
   )
 }

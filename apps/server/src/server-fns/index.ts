@@ -2,6 +2,7 @@ import {
   accountInvitationSchema,
   clientGrantEditorSchema,
   clientGrantSaveSchema,
+  clientSkillAccessSchema,
   clientWorkspaceAccessSchema,
   clientWorkspaceLimitSchema,
   connectionAccessMatrixSchema,
@@ -11,6 +12,8 @@ import {
   connectionRemoveSchema,
   connectionScopeTokenFormSchema,
   connectionSettingsSchema,
+  dashboardSkillDeleteSchema,
+  dashboardSkillSetStatusSchema,
   invitationManagementActionSchema,
   invitationManagementScopeSchema,
   memberConnectionGrantSaveSchema,
@@ -20,6 +23,8 @@ import {
   personalClientRenameSchema,
   personalClientRevokeSchema,
   personalClientTargetSchema,
+  skillLibraryInputSchema,
+  skillLocalSyncPrefixInputSchema,
   workspaceCreateSchema,
   workspaceIdSchema,
   workspaceInvitationAcceptSchema,
@@ -37,6 +42,7 @@ import * as identity from './identity'
 import { status } from './installation'
 import * as invitations from './invitations'
 import * as memberConnectionGrants from './member-connection-grants'
+import * as skills from './skills'
 import * as workspaces from './workspaces'
 
 export const serverFns = {
@@ -46,6 +52,7 @@ export const serverFns = {
   catalog,
   activity,
   consumer,
+  skills,
   connections,
   memberConnectionGrants,
   installation: { status },
@@ -82,8 +89,15 @@ export const inputValidators = {
     renamePersonalAuthorization: personalClientRenameSchema,
     setClientWorkspaceAccess: clientWorkspaceAccessSchema,
     setClientWorkspaceLimit: clientWorkspaceLimitSchema,
+    setClientSkillAccess: clientSkillAccessSchema,
     revokePersonalAuthorization: personalClientRevokeSchema,
     deletePersonalAuthorization: personalClientTargetSchema,
+  },
+  skills: {
+    library: skillLibraryInputSchema,
+    setStatus: dashboardSkillSetStatusSchema,
+    setLocalSyncPrefix: skillLocalSyncPrefixInputSchema,
+    deleteSkill: dashboardSkillDeleteSchema,
   },
   connections: {
     scopeTokenForm: connectionScopeTokenFormSchema,

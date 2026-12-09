@@ -59,6 +59,7 @@ export async function startPostgres(config: Awaited<ReturnType<typeof readConfig
             recentActivity: installation.tools.recentActivity,
             memberConnectionGrants: installation.memberConnectionGrants,
             userClients: installation.userClients,
+            skills: installation.skills,
           },
         }),
         installationStatus,

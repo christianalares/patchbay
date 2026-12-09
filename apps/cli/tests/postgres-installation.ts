@@ -86,9 +86,9 @@ export async function createPostgresDatabase() {
   }
   const bin = postgresBin
 
+  const port = await availableLoopbackPort()
   const directory = await mkdtemp(join(tmpdir(), 'patchbay-pg-'))
   const data = join(directory, 'data')
-  const port = await availableLoopbackPort()
   const env = installationEnvironment()
 
   for (const name of Object.keys(env)) {

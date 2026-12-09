@@ -61,6 +61,7 @@ import {
 } from './postgres-user-clients.js'
 import { gmailApiBaseUrl, gmailReadWriteAppId } from './provider-definitions/gmail-read-write.js'
 import { discoverRemoteTools } from './remote-mcp.js'
+import { createSkillToolService } from './skill-tools.js'
 import {
   assertToolAttemptLimit,
   assertToolConcurrency,
@@ -88,6 +89,7 @@ export function createPostgresConsumerTools(
 ) {
   const recentActivity = createWorkspaceActivity((id) => clients.records.get('Client', id))
   const { coordinator } = clients
+  const skills = createSkillToolService(storage, coordinator, assertAuthority, key, installationId)
   const secrets = connectionSecretStore(key, installationId)
   const execution = createToolExecution(
     async (id, authorizationId) => {
@@ -407,7 +409,7 @@ export function createPostgresConsumerTools(
           })
         }
 
-        const page = connectionInventoryPage(connections, args, context, key, installationId)
+        const page = await connectionInventoryPage(connections, args, context, key, installationId)
         assertAuthorizationTime(context, auth.expiresAt)
         assertCurrent()
 
@@ -449,17 +451,14 @@ export function createPostgresConsumerTools(
           return listConnections(context, args, live.assertCurrent)
         }
 
-        if (args.kind === 'built-in-tools') {
-          return coordinator.run(async () => {
-            await assertAuthority(context)
-            live.assertCurrent()
-
-            return searchBuiltInConnectionTools(args, context, key, installationId)
+        if (args.kind === 'built-in-tools' || args.connectionId === builtInPatchbayConnection.id) {
+          return skills.discover(context, live.assertCurrent, (permitted) => {
+            return searchBuiltInConnectionTools(args, context, key, installationId, permitted)
           })
         }
 
         const inventoryBootstrap = isConnectionInventoryBootstrap(args)
-        if (inventoryBootstrap || args.connectionId === builtInPatchbayConnection.id) {
+        if (inventoryBootstrap) {
           return coordinator.run(async () => {
             await assertAuthority(context)
             const item = connectionInventorySearchItem
@@ -606,6 +605,9 @@ export function createPostgresConsumerTools(
       const { connectionId, toolId } = parsed.data
       return execution.run(context.authorizationId, signal, async ({ signal, assertCurrent }) => {
         if (connectionId === builtInPatchbayConnection.id) {
+          if (skills.isSkillTool(toolId)) {
+            return skills.describe(context, toolId, assertCurrent)
+          }
           await assertAuthority(context)
           if (toolId !== connectionInventoryTool.toolId) {
             throw toolUnavailable()
@@ -666,6 +668,10 @@ export function createPostgresConsumerTools(
       const args = parsed.data
       if (args.connectionId === builtInPatchbayConnection.id) {
         return execution.run(context.authorizationId, signal, async ({ assertCurrent }) => {
+          if (skills.isSkillTool(args.toolId)) {
+            const value = await skills.call(context, args, assertCurrent)
+            return { kind: 'first-party' as const, value }
+          }
           await assertAuthority(context)
           if (args.toolId !== connectionInventoryTool.toolId) {
             throw toolUnavailable()

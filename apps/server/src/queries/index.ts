@@ -7,6 +7,7 @@ import * as identity from './identity'
 import { status } from './installation'
 import * as invitations from './invitations'
 import * as memberConnectionGrants from './member-connection-grants'
+import * as skills from './skills'
 import * as upstreamOAuth from './upstream-oauth'
 import * as workspaces from './workspaces'
 
@@ -15,6 +16,7 @@ export const queryOptions = {
   activity,
   upstreamOAuth,
   consumer,
+  skills,
   connections,
   identity,
   invitations,
@@ -23,6 +25,7 @@ export const queryOptions = {
   installation: { status },
 }
 export type QueryInput = {
+  skills: { library: Parameters<typeof skills.library> }
   memberConnectionGrants: {
     matrix: Parameters<typeof memberConnectionGrants.matrix>
   }
@@ -54,6 +57,7 @@ export type QueryInput = {
   }
 }
 export type QueryOutput = {
+  skills: { library: ReturnType<typeof skills.library>['queryKey'][typeof dataTagSymbol] }
   memberConnectionGrants: {
     matrix: ReturnType<typeof memberConnectionGrants.matrix>['queryKey'][typeof dataTagSymbol]
   }

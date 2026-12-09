@@ -105,7 +105,7 @@ For loopback HTTP OAuth development, use --dev-consumer-oauth.
 
   throw new OperationError(
     'COMMAND_INVALID',
-    'Run patchbay --help for serving, status, operator setup, and backup commands.',
+    'Run patchbay --help for serving, status, Operator, and backup commands.',
   )
 }
 

@@ -47,13 +47,13 @@ export function isConnectionInventoryBootstrap(args: typeof toolSearchSchema._ou
   )
 }
 
-export function connectionInventoryPage(
+export async function connectionInventoryPage(
   connections: InventoryConnection[],
   args: ConnectionInventoryInput,
   context: { authorizationId: string; resource: string },
   key: Buffer,
   installationId: string,
-): typeof connectionInventoryOutputSchema._output {
+): Promise<typeof connectionInventoryOutputSchema._output> {
   const query = args.query?.toLowerCase() ?? ''
   const matches = connections.filter(({ connectionName, providerName, workspaceName }) => {
     return [connectionName, providerName, workspaceName ?? ''].some((value) => {
@@ -75,7 +75,7 @@ export function connectionInventoryPage(
     args.limit,
     matches,
   ])
-  const { items, ...page } = toolSearchPage(matches, args, binding, key, installationId)
+  const { items, ...page } = await toolSearchPage(matches, args, binding, key, installationId)
 
   return { connections: items, ...page }
 }

@@ -4,6 +4,7 @@ import * as consumer from './consumer'
 import * as identity from './identity'
 import * as invitations from './invitations'
 import * as memberConnectionGrants from './member-connection-grants'
+import * as skills from './skills'
 import * as upstreamOAuth from './upstream-oauth'
 import * as workspaces from './workspaces'
 
@@ -16,8 +17,14 @@ export const mutationOptions = {
   consumer,
   connections,
   memberConnectionGrants,
+  skills,
 }
 export type MutationInput = {
+  skills: {
+    [K in keyof typeof skills]: Parameters<
+      NonNullable<ReturnType<(typeof skills)[K]>['mutationFn']>
+    >[0]
+  }
   memberConnectionGrants: {
     [K in keyof typeof memberConnectionGrants]: Parameters<
       NonNullable<ReturnType<(typeof memberConnectionGrants)[K]>['mutationFn']>
@@ -55,6 +62,11 @@ export type MutationInput = {
   }
 }
 export type MutationOutput = {
+  skills: {
+    [K in keyof typeof skills]: Awaited<
+      ReturnType<NonNullable<ReturnType<(typeof skills)[K]>['mutationFn']>>
+    >
+  }
   memberConnectionGrants: {
     [K in keyof typeof memberConnectionGrants]: Awaited<
       ReturnType<NonNullable<ReturnType<(typeof memberConnectionGrants)[K]>['mutationFn']>>
