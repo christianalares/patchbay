@@ -49,7 +49,11 @@ export async function discoverSkillTools(mcp: Client) {
   return skillDiscoverySchema.parse(result.structuredContent).items
 }
 
-export async function describeSkillTool(mcp: Client, toolName: string) {
+export async function describeSkillTool(
+  mcp: Client,
+  toolName: string,
+  classification = toolName === 'skills.create' ? 'mutating' : 'read-only',
+) {
   const items = await discoverSkillTools(mcp)
   const item = items.find((item) => item.toolName === toolName)
   if (!item) {
@@ -65,7 +69,7 @@ export async function describeSkillTool(mcp: Client, toolName: string) {
     untrusted: false,
     classification: {
       provenance: 'release',
-      value: toolName === 'skills.create' ? 'mutating' : 'read-only',
+      value: classification,
     },
   })
   const { definitionFingerprint } = z
