@@ -32,7 +32,7 @@ function SkillEnabledSwitch({ enabled, pending, onChange }: StatusControlProps) 
         checked={enabled}
         disabled={pending}
         onCheckedChange={onChange}
-        className="cursor-pointer data-checked:origin-right data-unchecked:origin-left motion-safe:hover:not-data-disabled:scale-x-110 motion-reduce:transition-none"
+        className="cursor-pointer data-checked:[&>[data-slot=switch-thumb]]:origin-right data-unchecked:[&>[data-slot=switch-thumb]]:origin-left motion-safe:hover:not-data-disabled:[&>[data-slot=switch-thumb]]:scale-x-110 motion-reduce:[&>[data-slot=switch-thumb]]:transition-none"
       />
     </div>
   )
