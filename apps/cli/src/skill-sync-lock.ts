@@ -53,11 +53,9 @@ function readOwner(path: string): Owner | undefined {
     throw syncLocked()
   }
 
-  const descriptor = openSync(
-    path,
-    constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
-  )
+  let descriptor: number | undefined
   try {
+    descriptor = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
     const inode = fstatSync(descriptor)
     const token = readFileSync(descriptor, 'utf8')
     const match = ownerPattern.exec(token)
@@ -67,8 +65,15 @@ function readOwner(path: string): Owner | undefined {
       throw syncLocked()
     }
     return { path, pid, nonce, inode }
+  } catch (error) {
+    if (descriptor === undefined && error instanceof Error && hasCode(error, 'ENOENT')) {
+      return undefined
+    }
+    throw error
   } finally {
-    closeSync(descriptor)
+    if (descriptor !== undefined) {
+      closeSync(descriptor)
+    }
   }
 }
 
@@ -76,9 +81,9 @@ function sameInode(left: Stats, right: Stats | undefined) {
   return right?.dev === left.dev && right.ino === left.ino
 }
 
-function ownerStillPresent({ path, inode, nonce }: Owner) {
+function ownerStillPresent({ path, inode, nonce, pid }: Owner) {
   const observed = readOwner(path)
-  return observed?.nonce === nonce && sameInode(inode, observed.inode)
+  return observed?.nonce === nonce && observed.pid === pid && sameInode(inode, observed.inode)
 }
 
 function removeOwnFile(path: string, inode: Stats) {
@@ -104,17 +109,25 @@ function ownerExited({ pid }: Owner) {
 async function claimLock(candidate: Owner, assertRoot: () => void) {
   let path = lockPath
   const lineage: Owner[] = []
+  const seen = new Set<string>()
   while (true) {
     assertRoot()
     const [error] = await tryCatch(() => linkSync(candidate.path, path))
     if (!error) {
       const current = { ...candidate, path }
-      // A predecessor may have released the chain just before our link succeeded.
-      if (!lineage.every(ownerStillPresent)) {
-        removeOwnFile(path, current.inode)
-        throw syncLocked()
+      let verified = false
+      try {
+        // A predecessor may have released the chain just before our link succeeded.
+        verified = lineage.every(ownerStillPresent)
+        if (!verified) {
+          throw syncLocked()
+        }
+        return [...lineage, current]
+      } finally {
+        if (!verified) {
+          removeOwnFile(path, current.inode)
+        }
       }
-      return [...lineage, current]
     }
     if (!hasCode(error, 'EEXIST')) {
       throw error
@@ -124,12 +137,13 @@ async function claimLock(candidate: Owner, assertRoot: () => void) {
     if (!incumbent) {
       continue
     }
-    if (!ownerExited(incumbent)) {
+    if (seen.has(incumbent.nonce) || !ownerExited(incumbent)) {
       throw syncLocked()
     }
 
     // Contenders for an exited owner elect one successor with an exclusive link.
     // Keep the old record until the live successor is finished with the destination.
+    seen.add(incumbent.nonce)
     lineage.push(incumbent)
     path = `.patchbay-skills.lock-after-${incumbent.nonce}`
   }
