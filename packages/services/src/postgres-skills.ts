@@ -23,7 +23,7 @@ import {
   readSkillLocalSyncPrefix,
   setSkillLocalSyncPrefix,
 } from './postgres-skill-local-sync-prefix.js'
-import { nameSkillFiles, readSkillFile, validateSkillBundle } from './skill-bundles.js'
+import { prepareSkillViewerFiles, readSkillFile, validateSkillBundle } from './skill-bundles.js'
 import type { UserClientAuthority } from './user-client-authorizations.js'
 
 const skillSummaryColumns = {
@@ -331,16 +331,18 @@ export function createPostgresSkills(storage: PostgresDatabase) {
         const enabled = bundle?.enabled ?? status === 'enabled'
         const skills = await catalog(db, authority.personalId, enabled)
         const localSyncPrefix = await readSkillLocalSyncPrefix(db, authority.personalId)
-        const files = bundle
-          ? await nameSkillFiles(
-              bundle.files.map(readSkillFile),
-              localSkillName(bundle.name, localSyncPrefix) ?? bundle.name,
-            )
-          : undefined
+        const authoredFiles = bundle?.files.map(readSkillFile)
+        const selectedLocalName = bundle && localSkillName(bundle.name, localSyncPrefix)
+        const files =
+          authoredFiles && selectedLocalName
+            ? await prepareSkillViewerFiles(authoredFiles, selectedLocalName)
+            : authoredFiles
+
         return {
           status: enabled ? ('enabled' as const) : ('disabled' as const),
           skills: skills.map((skill) => {
-            return { ...skill, localSyncName: localSkillName(skill.name, localSyncPrefix) }
+            const localSyncName = localSkillName(skill.name, localSyncPrefix)
+            return { ...skill, localSyncName, displayName: localSyncName ?? skill.name }
           }),
           localSyncPrefix,
           files: files?.map((file) => {

@@ -102,10 +102,10 @@ function SkillsLibraryContent({
     })
   }
 
-  function openDelete({ name, localSyncName, skillId, revision, workspaceId }: LibrarySkill) {
+  function openDelete({ displayName, skillId, revision, workspaceId }: LibrarySkill) {
     deleteSkillMutation.reset()
     setDeleteTarget({
-      name: localSyncName ?? name,
+      name: displayName,
       input: { personalId: workspaceId, skillId, revision },
     })
   }
@@ -139,7 +139,6 @@ function SkillsLibraryContent({
         <ul className="space-y-1 p-3">
           {skills.map((skill) => {
             const active = skill.skillId === skillId
-            const name = skill.localSyncName ?? skill.name
             return (
               <li key={skill.skillId}>
                 <div className="flex min-w-0 items-center gap-1">
@@ -166,7 +165,7 @@ function SkillsLibraryContent({
                       name={active ? 'folderOpen' : 'folder'}
                       className="text-muted-foreground"
                     />
-                    <span className="truncate">{name}</span>
+                    <span className="truncate">{skill.displayName}</span>
                     {!skill.enabled && (
                       <Badge variant="muted" className="ml-auto">
                         Disabled
@@ -174,7 +173,7 @@ function SkillsLibraryContent({
                     )}
                   </Link>
                   <SkillRowActions
-                    name={name}
+                    name={skill.displayName}
                     enabled={skill.enabled}
                     pending={pending}
                     onChange={(enabled) => changeStatus(skill, enabled)}

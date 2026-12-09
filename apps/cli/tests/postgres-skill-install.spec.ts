@@ -33,7 +33,7 @@ const authoredDisplay =
   'interface:\r\n  display_name: "utility-fixture" # Picker label\r\n  short_description: Utility fixture\r\n'
 const blockDisplayPath = 'agents/openai.yml'
 const blockDisplay =
-  'interface:\r\n  display_name: >- # Keep the header\r\n    utility-fixture\r\n  short_description: &brief Utility fixture\r\n  default_prompt: *brief\r\n'
+  'interface:\r\n  display_name: &label >- # Keep the header\r\n    utility-fixture\r\n  short_description: *label\r\n  default_prompt: &prompt Use utility fixture\r\n  extra: *prompt\r\n'
 const fixtureFiles = [
   { path: rootFile, encoding: 'utf-8', content: fixtureRoot },
   { path: supportingPath, encoding: 'base64', content: supportingBytes.toString('base64') },
@@ -236,10 +236,7 @@ test('OAuth delivers a prefixed install bundle with exact bytes and in-bundle ow
     content: expectedDisplay,
   })
   expect(files.find(({ path }) => path === blockDisplayPath)?.content).toBe(
-    blockDisplay.replace(
-      '>- # Keep the header\r\n    utility-fixture',
-      '"pb-utility-fixture" # Keep the header',
-    ),
+    'interface:\r\n  display_name: &label "pb-utility-fixture" # Keep the header\r\n  short_description: "utility-fixture"\r\n  default_prompt: &prompt Use utility fixture\r\n  extra: *prompt\r\n',
   )
 
   await page.goto(saved.dashboardUrl)
@@ -254,14 +251,28 @@ test('OAuth delivers a prefixed install bundle with exact bytes and in-bundle ow
     tree.getByRole('link', { name: 'patchbay-utility-fixture', exact: true }),
   ).toBeVisible()
   await expect(viewer.locator('code')).toContainText('display_name: "patchbay-utility-fixture"')
+  const updatedInstall = await callSkillTool(mcp, get, installArgs)
+  expect(updatedInstall).toMatchObject({
+    localSyncName: 'patchbay-utility-fixture',
+    files: expect.arrayContaining([
+      expect.objectContaining({
+        path: displayPath,
+        content: expect.stringContaining('display_name: "patchbay-utility-fixture"'),
+      }),
+    ]),
+  })
   await tree.getByRole('button', { name: rootFile, exact: true }).click()
   await expect(viewer.locator('code')).toContainText('  patchbay-utility-fixture')
   await prefix.clear()
   await savePrefix.click()
   await expect(tree.getByRole('link', { name: 'utility-fixture', exact: true })).toBeVisible()
   await expect(viewer.locator('code')).toContainText('  utility-fixture')
+  await tree.getByRole('button', { name: 'openai.yaml', exact: true }).click()
+  await expect(viewer.locator('code')).toContainText('display_name: "utility-fixture"')
+  await expect(callSkillTool(mcp, get, installArgs)).resolves.toEqual(unprefixed)
   await prefix.fill('pb')
   await savePrefix.click()
+  await tree.getByRole('button', { name: rootFile, exact: true }).click()
   await expect(viewer.locator('code')).toContainText('  pb-utility-fixture')
   await openSkillsAccess(page, installation.url, clientName)
 

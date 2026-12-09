@@ -213,14 +213,29 @@ async function localDisplayName(file: SkillFile, name: string): Promise<SkillFil
       .map((token) => ('source' in token ? token.source : ''))
       .join('')
   }
-  return {
-    ...file,
-    content: file.content.slice(0, start) + replacement + file.content.slice(end),
+  const edits = [{ start, end, content: replacement }]
+  if (isScalar(label) && label.anchor) {
+    const original = JSON.stringify(value.value)
+    visit(document, {
+      Alias(_key, alias) {
+        // Keep values that refer to the authored label from picking up the new name.
+        if (alias.range && alias.resolve(document) === label) {
+          const [start, end] = alias.range
+          edits.push({ start, end, content: original })
+        }
+      },
+    })
   }
+  let content = file.content
+  for (const edit of edits.sort((a, b) => b.start - a.start)) {
+    content = content.slice(0, edit.start) + edit.content + content.slice(edit.end)
+  }
+  return { ...file, content }
 }
 
 async function localSkillNames(files: SkillFile[], localSyncName: string) {
   const {
+    name: authoredName,
     document,
     source,
     frontmatterStart,
@@ -240,11 +255,15 @@ async function localSkillNames(files: SkillFile[], localSyncName: string) {
     return opening + frontmatter + remainder
   }
 
-  return { document, files: localFiles, renderRoot }
+  return { authoredName, document, files: localFiles, renderRoot }
 }
 
-export async function nameSkillFiles(files: SkillFile[], name: string) {
+export async function prepareSkillViewerFiles(files: SkillFile[], name: string) {
   const local = await localSkillNames(files, name)
+  if (local.authoredName === name) {
+    return local.files
+  }
+
   return local.files.map((file) => {
     return file.path === skillRootFile ? { ...file, content: local.renderRoot() } : file
   })
