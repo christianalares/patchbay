@@ -21,6 +21,11 @@ export {
   readSlackClientId,
 } from './server-configuration.js'
 export {
+  isPortableSkillDirectoryName,
+  prepareLocalSkillBundle,
+  validateSkillBundlePaths,
+} from './skill-bundles.js'
+export {
   readStorageConfiguration,
   storageCapabilityUnavailable,
 } from './storage-configuration.js'

@@ -1,6 +1,7 @@
 import type {
   BundledOAuthBinding,
   RestoreReport,
+  SkillAccess,
   workspaceInvitationGrantsSchema,
 } from '@patchbay/contracts'
 import { sql } from 'drizzle-orm'
@@ -16,6 +17,7 @@ import {
   text,
   timestamp,
   uniqueIndex,
+  uuid,
 } from 'drizzle-orm/pg-core'
 
 import type { ClientConnectionGrants } from './client-connection-grants.js'
@@ -204,12 +206,17 @@ export const workspace = pgTable(
       .unique()
       .references(() => collaborativeOrganization.id),
     shortcutPrefix: text('shortcut_prefix'),
+    skillLocalSyncPrefix: text('skill_local_sync_prefix'),
   },
   (table) => {
     return [
       check(
         'workspace_owner_kind',
         sql`(${table.personalOwnerId} IS NULL) != (${table.organizationId} IS NULL)`,
+      ),
+      check(
+        'workspace_skill_local_sync_prefix',
+        sql`${table.skillLocalSyncPrefix} IS NULL OR (${table.personalOwnerId} IS NOT NULL AND char_length(${table.skillLocalSyncPrefix}) <= 24 AND ${table.skillLocalSyncPrefix} COLLATE "C" ~ '^[a-z0-9]+(-[a-z0-9]+)*$')`,
       ),
     ]
   },
@@ -271,6 +278,47 @@ export const userClientWorkspaceAccess = pgTable(
     enabled: boolean().notNull(),
   },
   (table) => [primaryKey({ columns: [table.authorizationId, table.workspaceId] })],
+)
+
+export const personalSkill = pgTable(
+  'personal_skill',
+  {
+    id: uuid().primaryKey(),
+    workspaceId: text('workspace_id')
+      .notNull()
+      .references(() => workspace.id, { onDelete: 'cascade' }),
+    name: text().notNull(),
+    description: text().notNull(),
+    revision: integer().notNull(),
+    enabled: boolean().notNull(),
+    files: jsonb().$type<Array<{ path: string; content: string }>>().notNull(),
+  },
+  (table) => [
+    uniqueIndex('personal_skill_enabled_name')
+      .on(table.workspaceId, table.name)
+      .where(sql`${table.enabled}`),
+    index('personal_skill_catalog').on(table.workspaceId, table.enabled, table.id),
+    check('personal_skill_revision', sql`${table.revision} > 0`),
+  ],
+)
+
+export const userClientSkillAccess = pgTable(
+  'user_client_skill_access',
+  {
+    authorizationId: text('authorization_id')
+      .notNull()
+      .references(() => userClientAuthorization.id, { onDelete: 'cascade' }),
+    workspaceId: text('workspace_id')
+      .notNull()
+      .references(() => workspace.id, { onDelete: 'cascade' }),
+    access: text({ enum: ['read', 'write'] })
+      .$type<Exclude<SkillAccess, 'none'>>()
+      .notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.authorizationId, table.workspaceId] }),
+    check('user_client_skill_access_level', sql`${table.access} IN ('read', 'write')`),
+  ],
 )
 
 export const connection = pgTable(

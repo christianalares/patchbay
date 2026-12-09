@@ -3,6 +3,7 @@ import {
   ArrowLeftRight,
   ArrowRight,
   Ban,
+  BookOpen,
   Check,
   ChevronRight,
   ChevronsUpDown,
@@ -12,7 +13,10 @@ import {
   Download,
   Ellipsis,
   Eye,
+  FileText,
   FlaskConical,
+  Folder,
+  FolderOpen,
   GripVertical,
   Info,
   KeyRound,
@@ -40,6 +44,10 @@ import {
 import type { ComponentProps } from 'react'
 
 const icons = {
+  bookOpen: BookOpen,
+  fileText: FileText,
+  folder: Folder,
+  folderOpen: FolderOpen,
   workspaces: PanelsTopLeft,
   chevronsUpDown: ChevronsUpDown,
   clock: Clock,

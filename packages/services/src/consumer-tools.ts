@@ -2,6 +2,7 @@ import { OperationError } from '@patchbay/utils'
 import { z } from 'zod'
 
 export type ConsumerToolAuthority = {
+  dashboardOrigin: string
   authorizationId: string
   clientId: string
   resource: string

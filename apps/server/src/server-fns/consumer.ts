@@ -1,5 +1,6 @@
 import {
   clientGrantEditorSchema,
+  clientSkillAccessSchema,
   clientWorkspaceAccessSchema,
   clientWorkspaceLimitSchema,
   personalClientRenameSchema,
@@ -79,6 +80,19 @@ export const setClientWorkspaceLimit = createServerFn({ method: 'POST' })
       const authority = await identity.clientAuthority(headers)
 
       return clients.setWorkspaceLimit(authority, data)
+    })
+  })
+
+export const setClientSkillAccess = createServerFn({ method: 'POST' })
+  .validator(clientSkillAccessSchema)
+  .handler(({ context, data }) => {
+    return result(async () => {
+      const { headers } = getRequest()
+      assertCollaborativeMutation(headers, context.origin)
+      const { clients, identity } = userClients(context)
+      const authority = await identity.clientAuthority(headers)
+
+      return clients.setSkillAccess(authority, data)
     })
   })
 

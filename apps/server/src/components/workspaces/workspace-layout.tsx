@@ -26,6 +26,7 @@ import {
 declare module '@tanstack/react-router' {
   interface StaticDataRouteOption {
     workspaceFullWidth?: boolean
+    workspaceEdgeToEdge?: boolean
   }
 }
 
@@ -33,6 +34,7 @@ type Profile = NonNullable<QueryOutput['identity']['workspace']>
 const navigation = [
   { to: '/workspaces', label: 'Workspaces', icon: 'workspaces' },
   { to: '/connections', label: 'Connections', icon: 'plug' },
+  { to: '/skills', label: 'Skills', icon: 'bookOpen' },
   { to: '/clients', label: 'Clients', icon: 'terminal' },
   { to: '/activity', label: 'Activity', icon: 'activity' },
 ] as const
@@ -40,6 +42,9 @@ const navigation = [
 export function WorkspaceLayout({ profile }: { profile: Profile }) {
   const fullWidth = useMatches({
     select: (matches) => matches.some(({ staticData }) => staticData.workspaceFullWidth),
+  })
+  const edgeToEdge = useMatches({
+    select: (matches) => matches.some(({ staticData }) => staticData.workspaceEdgeToEdge),
   })
 
   return (
@@ -51,7 +56,7 @@ export function WorkspaceLayout({ profile }: { profile: Profile }) {
         Skip to content
       </a>
       <WorkspaceSidebar profile={profile} />
-      <DashboardContent id="workspace-content" fullWidth={fullWidth}>
+      <DashboardContent id="workspace-content" fullWidth={fullWidth} edgeToEdge={edgeToEdge}>
         <Outlet />
       </DashboardContent>
     </SidebarProvider>
