@@ -18,7 +18,7 @@ import {
 } from './skills-fixture.js'
 import { signOutAccount } from './workspace-navigation.js'
 
-test('PostgreSQL Skills confirm deletion of the chosen disabled bundle', async ({
+test('PostgreSQL Skills confirm deletion of enabled and disabled bundles', async ({
   page,
   installation,
 }) => {
@@ -61,12 +61,13 @@ test('PostgreSQL Skills confirm deletion of the chosen disabled bundle', async (
   const tree = page.getByRole('navigation', { name: 'Skill library' })
   const viewer = page.getByRole('region', { name: 'Read-only file viewer' })
   const headerActions = page.getByRole('button', { name: 'Skill actions', exact: true })
-  const deleteItem = page.getByRole('menuitem', { name: 'Delete…', exact: true })
+  const deleteItem = page.getByRole('menuitem', { name: 'Delete', exact: true })
   const dialog = page.getByRole('alertdialog', { name: `Delete ${selected.name}?` })
   const cancel = dialog.getByRole('button', { name: 'Cancel' })
   const confirm = dialog.getByRole('button', { name: 'Delete skill' })
   const missingSkill = { code: -32602, data: { code: 'TOOL_UNAVAILABLE' } }
-  const prefix = page.getByLabel('Local sync prefix')
+  const prefix = page.getByLabel('Prefix', { exact: true })
+  const statusSwitch = page.getByRole('switch', { name: /^(Enabled|Disabled)$/ })
 
   async function openDelete(actions = headerActions) {
     await expect(actions).toBeVisible()
@@ -110,7 +111,6 @@ test('PostgreSQL Skills confirm deletion of the chosen disabled bundle', async (
   const currentTarget =
     await test.step('status changes invalidate an open confirmation', async () => {
       const setStatus = await describeSkillTool(mcp, 'skills.set_status', 'mutating')
-      const enabledSwitch = page.getByRole('switch', { name: 'Enabled' })
       const conflict = dialog.getByRole('alert')
       await prefix.fill('unsaved-prefix')
       await openDelete()
@@ -135,16 +135,16 @@ test('PostgreSQL Skills confirm deletion of the chosen disabled bundle', async (
       const enabledBundle = await callSkillTool(mcp, get, enabledTarget)
       expect(enabledBundle).toMatchObject({ ...enabledTarget, enabled: true, files: skillFiles })
       await page.getByRole('button', { name: 'Retry' }).click()
-      await expect(enabledSwitch).toBeChecked()
+      await expect(statusSwitch).toBeChecked()
       await expect(prefix).toHaveValue('unsaved-prefix')
-      await expect(headerActions).toHaveCount(0)
+      await expect(headerActions).toBeVisible()
       await tree.getByRole('button', { name: `Actions for ${selected.name}` }).click()
       await expect(page.getByRole('menuitem', { name: 'Disable', exact: true })).toBeVisible()
-      await expect(deleteItem).toHaveCount(0)
+      await expect(deleteItem).toBeVisible()
       await page.keyboard.press('Escape')
 
-      await enabledSwitch.click()
-      await expect(enabledSwitch).toHaveAttribute('aria-checked', 'false')
+      await statusSwitch.click()
+      await expect(statusSwitch).not.toBeChecked()
       await openDelete()
       await callSkillTool(mcp, setStatus, { ...selectedTarget, revision: 3, enabled: true })
       await callSkillTool(mcp, setStatus, { ...selectedTarget, revision: 4, enabled: false })
@@ -192,15 +192,20 @@ test('PostgreSQL Skills confirm deletion of the chosen disabled bundle', async (
     await page.goto(selected.dashboardUrl)
   })
 
+  await statusSwitch.click()
+  await expect(statusSwitch).toBeChecked()
+  const enabledTarget = { ...currentTarget, revision: currentTarget.revision + 1 }
+  const enabledBundle = await callSkillTool(mcp, get, enabledTarget)
+  expect(enabledBundle).toMatchObject({ ...enabledTarget, enabled: true, files: skillFiles })
   await openDelete()
   await confirm.click()
-  await expect(page).toHaveURL(`${url}/skills?status=disabled`)
-  await expect(page.getByText('No disabled skills.', { exact: true })).toBeVisible()
+  await expect(page).toHaveURL(`${url}/skills`)
+  await expect(page.getByText('No skills yet.', { exact: false })).toBeVisible()
   const remaining = await callSkillTool(mcp, list, { status })
   expect(remaining).toMatchObject({ status, entries: [], complete: true })
-  await expect(callSkillTool(mcp, get, { ...currentTarget, status })).rejects.toMatchObject(
-    missingSkill,
-  )
+  const enabledCatalog = await callSkillTool(mcp, list)
+  expect(enabledCatalog).toMatchObject({ status: 'enabled', entries: [], complete: true })
+  await expect(callSkillTool(mcp, get, enabledTarget)).rejects.toMatchObject(missingSkill)
   await page.goto(selected.dashboardUrl)
   await expect(page.getByRole('alert')).toContainText('Skill not found in your Personal Workspace.')
 })

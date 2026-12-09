@@ -35,11 +35,16 @@ const skillSummaryColumns = {
   enabled: personalSkill.enabled,
 }
 
-function catalog(db: NodePgDatabase, workspaceId: string, enabled: boolean) {
+function catalog(db: NodePgDatabase, workspaceId: string, enabled?: boolean) {
   return db
     .select(skillSummaryColumns)
     .from(personalSkill)
-    .where(and(eq(personalSkill.workspaceId, workspaceId), eq(personalSkill.enabled, enabled)))
+    .where(
+      and(
+        eq(personalSkill.workspaceId, workspaceId),
+        enabled === undefined ? undefined : eq(personalSkill.enabled, enabled),
+      ),
+    )
     .orderBy(personalSkill.id)
 }
 
@@ -322,14 +327,13 @@ export function createPostgresSkills(storage: PostgresDatabase) {
     },
     library(authority: UserClientAuthority, input: unknown) {
       return storage.transaction(async (db) => {
-        const { personalId, skillId, status } = skillLibraryInputSchema.parse(input)
+        const { personalId, skillId } = skillLibraryInputSchema.parse(input)
         await assertPersonalWorkspace(authority, personalId)
         const bundle = skillId ? await readBundle(db, authority.personalId, skillId) : undefined
         if (skillId && !bundle) {
           throw skillUnavailable()
         }
-        const enabled = bundle?.enabled ?? status === 'enabled'
-        const skills = await catalog(db, authority.personalId, enabled)
+        const skills = await catalog(db, authority.personalId)
         const localSyncPrefix = await readSkillLocalSyncPrefix(db, authority.personalId)
         const authoredFiles = bundle?.files.map(readSkillFile)
         const selectedLocalName = bundle && localSkillName(bundle.name, localSyncPrefix)
@@ -339,7 +343,6 @@ export function createPostgresSkills(storage: PostgresDatabase) {
             : authoredFiles
 
         return {
-          status: enabled ? ('enabled' as const) : ('disabled' as const),
           skills: skills.map((skill) => {
             const localSyncName = localSkillName(skill.name, localSyncPrefix)
             return { ...skill, localSyncName, displayName: localSyncName ?? skill.name }
@@ -370,11 +373,7 @@ export function createPostgresSkills(storage: PostgresDatabase) {
         const [deleted] = await db
           .delete(personalSkill)
           .where(
-            and(
-              skillIdentity(authority.personalId, skillId),
-              eq(personalSkill.revision, revision),
-              eq(personalSkill.enabled, false),
-            ),
+            and(skillIdentity(authority.personalId, skillId), eq(personalSkill.revision, revision)),
           )
           .returning({ skillId: personalSkill.id })
 

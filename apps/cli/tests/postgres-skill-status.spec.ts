@@ -58,13 +58,16 @@ test('PostgreSQL Skills manage status on the dashboard and the same OAuth author
   expect(saved).toMatchObject({ enabled: true, revision: 1 })
 
   const tree = page.getByRole('navigation', { name: 'Skill library' })
-  const filter = tree.getByRole('navigation', { name: 'Skill status' })
-  const enabledSwitch = page.getByRole('switch', { name: 'Enabled' })
+  const enabledSwitch = page.getByRole('switch', { name: /^(Enabled|Disabled)$/ })
   const enabledRow = tree.getByRole('link', { name: saved.name, exact: true })
   const disabledRow = tree.getByRole('link', { name: `${saved.name} Disabled`, exact: true })
   await page.goto(saved.dashboardUrl)
   await expect(enabledSwitch).toBeChecked()
-  await enabledSwitch.click()
+  await page
+    .locator('label')
+    .filter({ hasText: /^Enabled$/ })
+    .click()
+  await expect(enabledSwitch).toHaveAccessibleName('Disabled')
   await expect(enabledSwitch).toHaveAttribute('aria-checked', 'false')
   const target = { skillId: saved.skillId, revision: 2 }
   const disabledRead = { ...target, status: 'disabled' }
@@ -96,8 +99,7 @@ test('PostgreSQL Skills manage status on the dashboard and the same OAuth author
   expect(unchanged).toEqual(disabledSummary)
 
   await page.goto(`${url}/skills`)
-  await expect(page.getByText('No skills yet.', { exact: false })).toBeVisible()
-  await filter.getByRole('link', { name: 'Disabled', exact: true }).click()
+  await expect(tree.getByRole('navigation', { name: 'Skill status' })).toHaveCount(0)
   await expect(disabledRow).toBeVisible()
   await page.reload()
   await disabledRow.click()
@@ -110,7 +112,6 @@ test('PostgreSQL Skills manage status on the dashboard and the same OAuth author
   await page.reload()
   await expect(enabledSwitch).toBeChecked()
   await expect(enabledRow).toBeVisible()
-  await filter.getByRole('link', { name: 'Enabled', exact: true }).click()
   const rowAction = tree.getByRole('button', { name: `Actions for ${saved.name}` })
   await rowAction.click()
   await page.getByRole('menuitem', { name: 'Disable', exact: true }).click()
@@ -192,7 +193,11 @@ test('PostgreSQL Skills manage status on the dashboard and the same OAuth author
   expect(regainedBundle).toMatchObject(originalDisabled)
 
   await page.goto(`${url}/skills`)
-  await rowAction.click()
+  await expect(enabledRow).toBeVisible()
+  await expect(disabledRow).toHaveCount(2)
+  const replacementLink = page.locator(`a[href="/skills/${replacement.skillId}"]`)
+  const replacementRow = tree.getByRole('listitem').filter({ has: replacementLink })
+  await replacementRow.getByRole('button', { name: `Actions for ${saved.name}` }).click()
   await page.getByRole('menuitem', { name: 'Disable', exact: true }).click()
   await expect(enabledRow).toHaveCount(0)
   await page.goto(saved.dashboardUrl)
@@ -245,7 +250,7 @@ test('PostgreSQL Skills retain disabled revisions through restart and stopped sn
     const restartedBundle = await callSkillTool(mcp, get, pinned)
     expect(restartedBundle).toEqual(disabled)
     await page.goto(saved.dashboardUrl)
-    await expect(page.getByRole('switch', { name: 'Enabled' })).toHaveAttribute(
+    await expect(page.getByRole('switch', { name: 'Disabled' })).toHaveAttribute(
       'aria-checked',
       'false',
     )
@@ -305,7 +310,7 @@ test('PostgreSQL Skills retain disabled revisions through restart and stopped sn
 
   await app.claim(freshPage, setupFile)
   await freshPage.goto(disabled.dashboardUrl)
-  await expect(freshPage.getByRole('switch', { name: 'Enabled' })).toHaveAttribute(
+  await expect(freshPage.getByRole('switch', { name: 'Disabled' })).toHaveAttribute(
     'aria-checked',
     'false',
   )
