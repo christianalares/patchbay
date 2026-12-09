@@ -243,13 +243,11 @@ async function localSkillNames(files: SkillFile[], localSyncName: string) {
   return { document, files: localFiles, renderRoot }
 }
 
-export async function previewLocalSkillNames(files: SkillFile[], localSyncName: string) {
-  const local = await localSkillNames(files, localSyncName)
-  if (!isInstallMetadata(local.document.get('metadata'))) {
-    return undefined
-  }
-  const root: SkillFile = { path: skillRootFile, encoding: 'utf-8', content: local.renderRoot() }
-  return [root, ...local.files.filter(({ path }) => isOpenAiMetadata(path))]
+export async function nameSkillFiles(files: SkillFile[], name: string) {
+  const local = await localSkillNames(files, name)
+  return local.files.map((file) => {
+    return file.path === skillRootFile ? { ...file, content: local.renderRoot() } : file
+  })
 }
 
 function isInstallMetadata(value: unknown): value is YAMLMap | undefined {

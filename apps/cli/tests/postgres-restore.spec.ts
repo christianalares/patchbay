@@ -552,13 +552,14 @@ async function rehearseRestore(browser: Browser) {
     )
     await freshPage.goto(skill.dashboardUrl)
     await expect(freshPage.getByRole('textbox', { name: 'Local sync prefix' })).toHaveValue('pb')
-    await expect(freshPage.getByText('pb-memories-fixture', { exact: true })).toBeVisible()
+    await expect(
+      freshPage.getByRole('link', { name: 'pb-memories-fixture', exact: true }),
+    ).toBeVisible()
     const viewer = freshPage.getByRole('region', { name: 'Read-only file viewer' })
     await expect(viewer.getByRole('heading', { name: 'SKILL.md' })).toBeVisible()
-    await viewer.getByRole('button', { name: 'View authored source' }).click()
-    expect(await viewer.locator('code').textContent()).toBe(skillFiles[0]?.content)
+    await expect(viewer.locator('code')).toContainText('name: pb-memories-fixture')
     await freshPage.getByRole('button', { name: 'openai.yaml' }).click()
-    expect(await viewer.locator('code').textContent()).toBe(skillFiles[1]?.content)
+    await expect(viewer.locator('code')).toContainText('display_name: "pb-memories-fixture"')
 
     const fresh = await authorize(freshPage, 'Fresh PostgreSQL client')
     const freshMcp = await connect(fresh.tokens.access_token)

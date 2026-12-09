@@ -176,8 +176,8 @@ test('OAuth delivers a prefixed install bundle with exact bytes and in-bundle ow
   await expect(savePrefix).toBeDisabled()
   await prefix.fill('pb')
   await savePrefix.click()
-  await expect(page.getByText('pb-utility-fixture', { exact: true })).toBeVisible()
-  await expect(page.getByRole('link', { name: /utility-fixture/ })).toContainText('pb')
+  const tree = page.getByRole('navigation', { name: 'Skill library' })
+  await expect(tree.getByRole('link', { name: 'pb-utility-fixture', exact: true })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'utility-fixture' })).toBeVisible()
   await openSkillsAccess(page, installation.url, clientName)
   await changeSkillsAccess(page, 'Read')
@@ -245,15 +245,24 @@ test('OAuth delivers a prefixed install bundle with exact bytes and in-bundle ow
   await page.goto(saved.dashboardUrl)
   const viewer = page.getByRole('region', { name: 'Read-only file viewer' })
   await expect(viewer.locator('code')).toContainText('  pb-utility-fixture')
-  const sourceButton = viewer.getByRole('button', { name: 'View authored source' })
-  await sourceButton.click()
-  await expect(viewer.locator('code')).toContainText('  utility-fixture')
-  const preview = viewer.getByRole('button', { name: 'View local sync preview' })
-  await preview.click()
+  await expect(viewer.getByRole('button')).toHaveCount(0)
   await page.getByRole('button', { name: 'openai.yaml', exact: true }).click()
   await expect(viewer.locator('code')).toContainText('display_name: "pb-utility-fixture"')
-  await sourceButton.click()
-  await expect(viewer.locator('code')).toContainText('display_name: "utility-fixture"')
+  await prefix.fill('patchbay')
+  await savePrefix.click()
+  await expect(
+    tree.getByRole('link', { name: 'patchbay-utility-fixture', exact: true }),
+  ).toBeVisible()
+  await expect(viewer.locator('code')).toContainText('display_name: "patchbay-utility-fixture"')
+  await tree.getByRole('button', { name: rootFile, exact: true }).click()
+  await expect(viewer.locator('code')).toContainText('  patchbay-utility-fixture')
+  await prefix.clear()
+  await savePrefix.click()
+  await expect(tree.getByRole('link', { name: 'utility-fixture', exact: true })).toBeVisible()
+  await expect(viewer.locator('code')).toContainText('  utility-fixture')
+  await prefix.fill('pb')
+  await savePrefix.click()
+  await expect(viewer.locator('code')).toContainText('  pb-utility-fixture')
   await openSkillsAccess(page, installation.url, clientName)
 
   const directory = join(installation.directory, 'pb-utility-fixture')
@@ -342,6 +351,7 @@ test('OAuth delivers a prefixed install bundle with exact bytes and in-bundle ow
       content:
         '---\nname: new-fixture\ndescription: A previously valid skill.\nmetadata: legacy\n---\n',
     },
+    fixtureFiles[2],
   ]
   const legacyResult = await callSkillTool(mcp, update, {
     ...pinned,
@@ -351,8 +361,9 @@ test('OAuth delivers a prefixed install bundle with exact bytes and in-bundle ow
   const legacy = skillUpdateOutputSchema.parse(legacyResult)
   await page.goto(legacy.dashboardUrl)
   await expect(viewer.getByRole('heading', { name: rootFile })).toBeVisible()
+  await expect(viewer.locator('code')).toContainText('name: pb-new-fixture')
   await expect(viewer.locator('code')).toContainText('metadata: legacy')
-  await expect(preview).toHaveCount(0)
+  await expect(viewer.getByRole('button')).toHaveCount(0)
   await openSkillsAccess(page, installation.url, clientName)
 
   await test.step('the complete catalog retains incompatible skills alongside installable ones', async () => {
@@ -409,6 +420,17 @@ test('OAuth delivers a prefixed install bundle with exact bytes and in-bundle ow
       callSkillTool(mcp, get, { ...revision, format: 'install-v1' }),
     ).rejects.toMatchObject(mcpError('TOOL_UNAVAILABLE'))
   })
+
+  await page.goto(legacy.dashboardUrl)
+  const enabledSwitch = page.getByRole('switch', { name: 'Enabled' })
+  await enabledSwitch.click()
+  await expect(enabledSwitch).not.toBeChecked()
+  await expect(
+    tree.getByRole('link', { name: 'pb-new-fixture Disabled', exact: true }),
+  ).toBeVisible()
+  await expect(viewer.locator('code')).toContainText('name: pb-new-fixture')
+  await tree.getByRole('button', { name: 'openai.yaml', exact: true }).click()
+  await expect(viewer.locator('code')).toContainText('display_name: "pb-new-fixture"')
 })
 
 installationTest(
