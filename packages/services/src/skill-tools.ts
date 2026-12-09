@@ -101,9 +101,7 @@ function permittedSkillTools(access: SkillAccess) {
   if (access === 'none') {
     return []
   }
-  return skillTools.filter(
-    (tool) => tool.classification.value === 'read-only' || access === 'write',
-  )
+  return access === 'write' ? skillTools : [listTool, getTool]
 }
 
 function requireSkillTool(toolId: string, access: SkillAccess) {

@@ -14,13 +14,11 @@ export function setStatus() {
 
       return unwrapRequestResult(result)
     },
-    onSuccess: (_data, { personalId }, _result, context) => {
-      return context.client.invalidateQueries({
-        queryKey: queryOptions.skills.libraryKey(personalId),
-      })
-    },
-    onError: (error, { personalId }, _result, context) => {
-      if (error instanceof RequestResultError && error.code === 'SKILL_REVISION_CHANGED') {
+    onSettled: (_data, error, { personalId }, _result, context) => {
+      if (
+        !error ||
+        (error instanceof RequestResultError && error.code === 'SKILL_REVISION_CHANGED')
+      ) {
         return context.client.invalidateQueries({
           queryKey: queryOptions.skills.libraryKey(personalId),
         })
