@@ -125,6 +125,11 @@ export async function createPostgresDatabase() {
 
   const url = `postgresql://patchbay_fixture@127.0.0.1:${port}/postgres`
   let running = true
+
+  function psql(sql: string, flags: string[] = []) {
+    return command('psql', ['-X', '-v', 'ON_ERROR_STOP=1', ...flags, url, '-c', sql])
+  }
+
   async function stop() {
     if (running) {
       await command('pg_ctl', ['-D', data, '-m', 'immediate', '-w', 'stop'])
@@ -136,7 +141,11 @@ export async function createPostgresDatabase() {
     url,
     stop,
     async execute(sql: string) {
-      await command('psql', ['-X', '-v', 'ON_ERROR_STOP=1', url, '-c', sql])
+      await psql(sql)
+    },
+    async query(sql: string) {
+      const { stdout } = await psql(sql, ['-A', '-t'])
+      return stdout.trimEnd()
     },
     async dispose() {
       await stop()

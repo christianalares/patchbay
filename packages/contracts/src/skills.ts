@@ -75,11 +75,27 @@ const skillScopeFields = {
   scopeId: z.string(),
 }
 
-export const skillSyncInputSchema = z.strictObject({})
+const legacyScopeIdSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/)
+const legacyScopeBatchLimit = 64
+
+export const skillSyncInputSchema = z.strictObject({
+  legacyScopeIds: z
+    .array(legacyScopeIdSchema)
+    .min(1)
+    .max(legacyScopeBatchLimit)
+    .optional()
+    .describe('Check the old ownership markers of verified local copies in the Enabled catalog.'),
+})
 export const skillSyncOutputSchema = z.strictObject({
   version: z.literal(1),
   steps: z.array(z.string()),
   checksum: z.string(),
+  legacyScopes: z
+    .strictObject({
+      scopeId: z.string(),
+      matchedScopeIds: z.array(legacyScopeIdSchema).max(legacyScopeBatchLimit),
+    })
+    .optional(),
 })
 export const skillListInputSchema = z.strictObject({
   status: skillStatusSchema.default('enabled'),

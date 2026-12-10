@@ -20,6 +20,7 @@ import {
   type toolCallSchema,
 } from '@patchbay/contracts'
 import { OperationError } from '@patchbay/utils'
+import { and, eq } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import { z } from 'zod'
 import type { createConsumerCoordinator } from './consumer-coordinator.js'
@@ -30,6 +31,7 @@ import {
   toolUnavailable,
 } from './consumer-tools.js'
 import type { PostgresDatabase } from './postgres-database.js'
+import { userClientAuthorization } from './postgres-schema.js'
 import { readSkillLocalSyncPrefix } from './postgres-skill-local-sync-prefix.js'
 import {
   createClientSkill,
@@ -154,7 +156,9 @@ function requireSkillStatusAccess(status: SkillStatus, access: SkillAccess) {
 }
 
 type Authorization = {
+  userId: string
   workspaceId: string
+  epoch: string
   allowedWorkspaceIds: string[] | null
   expiresAt: number
 }
@@ -181,21 +185,35 @@ export function createSkillToolService(
     })
   }
 
-  function scope(context: ConsumerToolAuthority) {
+  function scope({ workspaceId, epoch }: Authorization) {
     return {
       version: 1 as const,
       installationId,
       scopeId: createHmac('sha256', key)
-        .update(
-          JSON.stringify([
-            'skills-scope-v1',
-            installationId,
-            context.authorizationId,
-            context.resource,
-          ]),
-        )
+        .update(JSON.stringify(['skills-workspace-scope-v1', installationId, epoch, workspaceId]))
         .digest('base64url'),
     }
+  }
+
+  async function matchLegacyScopes(db: NodePgDatabase, auth: Authorization, scopeIds: string[]) {
+    const authorizations = await db
+      .select({ id: userClientAuthorization.id, resource: userClientAuthorization.resource })
+      .from(userClientAuthorization)
+      .where(
+        and(
+          eq(userClientAuthorization.userId, auth.userId),
+          eq(userClientAuthorization.epoch, auth.epoch),
+        ),
+      )
+    const knownScopes = new Set(
+      authorizations.map(({ id, resource }) => {
+        return createHmac('sha256', key)
+          .update(JSON.stringify(['skills-scope-v1', installationId, id, resource]))
+          .digest('base64url')
+      }),
+    )
+
+    return [...new Set(scopeIds)].filter((scopeId) => knownScopes.has(scopeId))
   }
 
   return {
@@ -241,8 +259,17 @@ export function createSkillToolService(
         }
         assertLive()
         if (tool === syncTool) {
-          parseInput(skillSyncInputSchema, args.arguments)
-          return skillSyncWorkflow
+          const { legacyScopeIds } = parseInput(skillSyncInputSchema, args.arguments)
+          if (!legacyScopeIds) {
+            return skillSyncWorkflow
+          }
+
+          const matchedScopeIds = await matchLegacyScopes(db, auth, legacyScopeIds)
+          assertLive()
+          return {
+            ...skillSyncWorkflow,
+            legacyScopes: { scopeId: scope(auth).scopeId, matchedScopeIds },
+          }
         }
         if (tool === createTool) {
           return createClientSkill(
@@ -276,7 +303,7 @@ export function createSkillToolService(
           }
 
           const bundle = await getClientSkill(db, toolScope, input)
-          const authored = { ...scope(context), ...bundle }
+          const authored = { ...scope(auth), ...bundle }
           if (input.format) {
             const prefix = await readSkillLocalSyncPrefix(db, auth.workspaceId)
             const localSyncName = localSkillName(authored.name, prefix)
@@ -326,7 +353,7 @@ export function createSkillToolService(
         )
         assertLive()
         return {
-          ...scope(context),
+          ...scope(auth),
           workspaceId: auth.workspaceId,
           status: input.status,
           localSyncPrefix,
