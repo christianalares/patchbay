@@ -1,6 +1,6 @@
 # Personal Workspace Skills library contract
 
-Decision for [#169](https://github.com/christianalares/patchbay/issues/169) under the [approved Skills specification](https://github.com/christianalares/patchbay/issues/168). The automated seam is a running PostgreSQL installation, exercised through dashboard sessions and OAuth MCP Clients. [Local sync contract](authored-skills-sync-contract.md)
+Decision for [#169](https://github.com/christianalares/patchbay/issues/169) under the [approved Skills specification](https://github.com/christianalares/patchbay/issues/168). The automated seam is a running PostgreSQL installation, exercised through dashboard sessions and OAuth MCP Clients. [Authoring decision](../adr/0041-keep-ai-authoring-in-external-agent-harnesses.md) · [Local sync contract](authored-skills-sync-contract.md)
 
 ## Bundle and revision
 
