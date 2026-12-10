@@ -1,9 +1,10 @@
+import { createHmac } from 'node:crypto'
 import type { Client } from '@modelcontextprotocol/client'
 import { toolTargetSchema } from '@patchbay/contracts'
 import type { Page } from '@playwright/test'
 import { z } from 'zod'
 import { openClientAction } from './client-controls.js'
-import { expect } from './installation.js'
+import { expect, postgresTestSecret } from './installation.js'
 
 export const skillFiles = [
   {
@@ -18,6 +19,17 @@ export const skillFiles = [
     content: 'interface:\n  display_name: Fixture memories\n',
   },
 ]
+
+// Recreate the released ownership marker using the isolated installation's fixture key.
+export function legacySkillScopeId(
+  installationId: string,
+  authorizationId: string,
+  resource: string,
+) {
+  return createHmac('sha256', Buffer.from(postgresTestSecret, 'hex'))
+    .update(JSON.stringify(['skills-scope-v1', installationId, authorizationId, resource]))
+    .digest('base64url')
+}
 
 export async function openSkillsAccess(page: Page, dashboardOrigin: string, clientName: string) {
   await page.goto(`${dashboardOrigin}/clients`)
