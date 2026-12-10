@@ -24,6 +24,7 @@ import {
   changeSkillsAccess,
   describeSkillTool,
   discoverSkillTools,
+  legacySkillScopeId,
   openSkillsAccess,
   skillFiles,
 } from './skills-fixture.js'
@@ -43,6 +44,7 @@ async function setPersonalWorkspaceAllowed(page: Page, allowed: boolean) {
 }
 
 test('PostgreSQL Personal Skills save and read a complete bundle through OAuth', async ({
+  database,
   page,
   browser,
   installation,
@@ -340,6 +342,15 @@ test('PostgreSQL Personal Skills save and read a complete bundle through OAuth',
       expect(app.upstream.calls).toHaveLength(priorCalls)
       expect(await callSkillTool(mcp, get, pinned)).toEqual(bundle)
 
+      const authorizationId = await database.query(
+        "SELECT id FROM user_client_authorization WHERE label = 'Skills Client'",
+      )
+      expect(authorizationId).toMatch(/^[a-zA-Z0-9_-]+$/)
+      const legacyScopeId = legacySkillScopeId(empty.installationId, authorizationId, resource)
+      await expect(
+        callSkillTool(mcp, sync, { legacyScopeIds: [legacyScopeId] }),
+      ).resolves.toMatchObject({ legacyScopes: { matchedScopeIds: [legacyScopeId] } })
+
       const other = await browser.newPage()
       const otherClient = await personalClient(url, 'Other Skills Client')
       try {
@@ -352,9 +363,13 @@ test('PostgreSQL Personal Skills save and read a complete bundle through OAuth',
           await changeSkillsAccess(other, 'Write')
           const otherGet = await describeSkillTool(otherMcp, 'skills.get')
           const otherList = await describeSkillTool(otherMcp, 'skills.list')
+          const otherSync = await describeSkillTool(otherMcp, 'skills.sync')
           const otherCatalog = await callSkillTool(otherMcp, otherList)
           expect(otherCatalog).toMatchObject({ complete: true, entries: [] })
           expect(otherCatalog).not.toMatchObject({ scopeId: empty.scopeId })
+          await expect(
+            callSkillTool(otherMcp, otherSync, { legacyScopeIds: [legacyScopeId] }),
+          ).resolves.toMatchObject({ legacyScopes: { matchedScopeIds: [] } })
           await expect(
             callSkillTool(otherMcp, otherGet, { ...pinned, format: 'install-v1' }),
           ).rejects.toMatchObject(mcpError('TOOL_UNAVAILABLE'))

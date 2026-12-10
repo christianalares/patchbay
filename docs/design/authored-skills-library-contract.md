@@ -27,7 +27,7 @@ Discover through `patchbay.search` with `{"kind":"built-in-tools","query":"skill
 | --- | --- | --- |
 | `skills.list` | Optional `status` (`enabled` by default, `disabled` requires Write), `limit` (1–50, default 20), `cursor` | `version: 1`, `installationId`, opaque `scopeId`, `workspaceId`, `status`, `entries`, `localSyncPrefix`, `complete` and optional `nextCursor`. Each entry is a skill summary. Enabled entries include `localSyncName`, which can be `null` for an invalid local name. |
 | `skills.get` | `skillId`, `revision`, optional `status` (as in `skills.list`) and optional `format: "install-v1"` (Enabled only) | The skill summary plus `version: 1`, `installationId`, `scopeId` and `files`. With `install-v1`, the result also has `format` and `localSyncName` and its `files` are prepared for local installation. |
-| `skills.sync` | `{}` | `version: 1`, release-owned `steps` and `checksum` guidance for an explicitly requested local sync. |
+| `skills.sync` | `{}` or `legacyScopeIds` (1–64 old scope markers) | `version: 1`, release-owned `steps` and `checksum` guidance for an explicitly requested local sync. When markers are supplied, `legacyScopes` contains the current `scopeId` and the `matchedScopeIds` recognized for the Personal Workspace. |
 | `skills.create` | `files`, optional `enabled` (defaults to `true`) | The saved skill summary. |
 | `skills.update` | `skillId`, `revision`, `files` | The saved skill summary. |
 | `skills.set_status` | `skillId`, `revision`, `enabled` | The saved skill summary. |

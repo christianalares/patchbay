@@ -8,6 +8,7 @@ import {
   skillSyncOutputSchema,
   skillUpdateOutputSchema,
 } from '@patchbay/contracts'
+import { openClientAction } from './client-controls.js'
 import { expect, test as installationTest } from './installation.js'
 import {
   connectMcp,
@@ -20,6 +21,7 @@ import {
   callSkillTool,
   changeSkillsAccess,
   describeSkillTool,
+  legacySkillScopeId,
   openSkillsAccess,
 } from './skills-fixture.js'
 
@@ -109,6 +111,7 @@ test('a Read Client can request the Skills sync workflow through OAuth', async (
     version: 1,
     steps: expect.arrayContaining([
       expect.stringContaining('explicitly asks'),
+      expect.stringContaining('artifact.path'),
       expect.stringContaining('SKILL_INSTALL_INCOMPATIBLE'),
     ]),
     checksum: expect.stringContaining('SHA-256'),
@@ -121,6 +124,89 @@ test('a Read Client can request the Skills sync workflow through OAuth', async (
       arguments: { connectionId, toolId, definitionFingerprint, arguments: { extra: true } },
     }),
   ).rejects.toMatchObject(mcpError('INPUT_INVALID'))
+})
+
+test('authorized Clients in one Personal Workspace receive the same install bundle', async ({
+  database,
+  page,
+  installation,
+}) => {
+  test.setTimeout(90_000)
+  await using cleanup = new AsyncDisposableStack()
+  const app = await personalInstallation(installation)
+  cleanup.defer(app.close)
+  await app.claim(page)
+  const resource = `${installation.url}/mcp`
+  const writerName = 'Skills Author'
+  const writerClient = await personalClient(installation.url, writerName)
+  cleanup.defer(writerClient.close)
+  const writerTokens = await delegate(page, writerClient, resource)
+  const writer = await connectMcp(resource, writerTokens.access_token)
+  cleanup.defer(() => writer.close())
+  await openSkillsAccess(page, installation.url, writerName)
+  await changeSkillsAccess(page, 'Write')
+
+  const create = await describeSkillTool(writer, 'skills.create')
+  const supportingArchive = {
+    path: 'references/archive.bin',
+    encoding: 'base64',
+    content: Buffer.alloc(141_950).toString('base64'),
+  }
+  const created = await callSkillTool(writer, create, {
+    files: [...fixtureFiles, supportingArchive],
+  })
+  const { skillId, revision } = skillCreateOutputSchema.parse(created)
+  await callSkillTool(writer, create, {
+    files: [{ ...fixtureFiles[0], content: fixtureRoot.replace('utility-fixture', 'other-skill') }],
+  })
+  const pin = { skillId, revision, format: 'install-v1' }
+  const get = await describeSkillTool(writer, 'skills.get')
+  const list = await describeSkillTool(writer, 'skills.list')
+  const original = await callSkillTool(writer, get, pin)
+  const originalCatalog = await callSkillTool(writer, list)
+  const firstPage = await callSkillTool(writer, list, { limit: 1 })
+  const { installationId, scopeId } = skillListOutputSchema.parse(originalCatalog)
+  const { nextCursor } = skillListOutputSchema.parse(firstPage)
+  expect(nextCursor).toEqual(expect.any(String))
+  expect(skillGetOutputSchema.parse(original).files).toContainEqual(supportingArchive)
+
+  const readerName = 'Skills Sync Client'
+  const readerClient = await personalClient(installation.url, readerName)
+  cleanup.defer(readerClient.close)
+  const readerTokens = await delegate(page, readerClient, resource)
+  const reader = await connectMcp(resource, readerTokens.access_token)
+  cleanup.defer(() => reader.close())
+  await expect(callSkillTool(reader, get, pin)).rejects.toMatchObject(mcpError('TOOL_UNAVAILABLE'))
+
+  await openSkillsAccess(page, installation.url, readerName)
+  await changeSkillsAccess(page, 'Read')
+  await expect(callSkillTool(reader, get, pin)).resolves.toEqual(original)
+  await expect(callSkillTool(reader, list)).resolves.toEqual(originalCatalog)
+  await expect(callSkillTool(reader, list, { limit: 1, cursor: nextCursor })).rejects.toMatchObject(
+    mcpError('SKILL_CATALOG_CHANGED'),
+  )
+
+  const authorizationId = await database.query(
+    "SELECT id FROM user_client_authorization WHERE label = 'Skills Author'",
+  )
+  expect(authorizationId).toMatch(/^[a-zA-Z0-9_-]+$/)
+  const legacyScopeId = legacySkillScopeId(installationId, authorizationId, resource)
+
+  await page.goto(`${installation.url}/clients`)
+  await openClientAction(page, writerName, 'Revoke')
+  await page.getByRole('button', { name: 'Confirm revocation' }).click()
+  await expect(page.getByRole('alertdialog')).toBeHidden()
+  const sync = await describeSkillTool(reader, 'skills.sync')
+  const migration = await callSkillTool(reader, sync, {
+    legacyScopeIds: [legacyScopeId, 'A'.repeat(43)],
+  })
+  expect(migration).toMatchObject({ legacyScopes: { scopeId, matchedScopeIds: [legacyScopeId] } })
+  await expect(callSkillTool(reader, get, pin)).resolves.toEqual(original)
+  await openSkillsAccess(page, installation.url, readerName)
+  await changeSkillsAccess(page, 'No access')
+  await expect(
+    callSkillTool(reader, sync, { legacyScopeIds: [legacyScopeId] }),
+  ).rejects.toMatchObject(mcpError('TOOL_UNAVAILABLE'))
 })
 
 test('OAuth delivers a prefixed install bundle with exact bytes and in-bundle ownership', async ({
