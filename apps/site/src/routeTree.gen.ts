@@ -10,33 +10,53 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as PrototypeHeroRouteImport } from './routes/prototype/hero'
+import { Route as PrototypeScrollRouteImport } from './routes/prototype/scroll'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PrototypeHeroRoute = PrototypeHeroRouteImport.update({
+  id: '/prototype/hero',
+  path: '/prototype/hero',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PrototypeScrollRoute = PrototypeScrollRouteImport.update({
+  id: '/prototype/scroll',
+  path: '/prototype/scroll',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/prototype/hero': typeof PrototypeHeroRoute
+  '/prototype/scroll': typeof PrototypeScrollRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/prototype/hero': typeof PrototypeHeroRoute
+  '/prototype/scroll': typeof PrototypeScrollRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/prototype/hero': typeof PrototypeHeroRoute
+  '/prototype/scroll': typeof PrototypeScrollRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/'
+  fullPaths: '/' | '/prototype/hero' | '/prototype/scroll'
   fileRoutesByTo: FileRoutesByTo
-  to: '/'
-  id: '__root__' | '/'
+  to: '/' | '/prototype/hero' | '/prototype/scroll'
+  id: '__root__' | '/' | '/prototype/hero' | '/prototype/scroll'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  PrototypeHeroRoute: typeof PrototypeHeroRoute
+  PrototypeScrollRoute: typeof PrototypeScrollRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -48,11 +68,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/prototype/hero': {
+      id: '/prototype/hero'
+      path: '/prototype/hero'
+      fullPath: '/prototype/hero'
+      preLoaderRoute: typeof PrototypeHeroRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/prototype/scroll': {
+      id: '/prototype/scroll'
+      path: '/prototype/scroll'
+      fullPath: '/prototype/scroll'
+      preLoaderRoute: typeof PrototypeScrollRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  PrototypeHeroRoute: PrototypeHeroRoute,
+  PrototypeScrollRoute: PrototypeScrollRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

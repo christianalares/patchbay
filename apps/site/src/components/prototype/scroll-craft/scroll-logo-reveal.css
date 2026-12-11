@@ -1,0 +1,203 @@
+.patch-scroll-track {
+  --patch-scroll-travel: 88svh;
+  position: relative;
+}
+
+.patch-scroll-track[data-scroll-reveal]::after {
+  display: block;
+  height: var(--patch-scroll-travel);
+  content: "";
+}
+
+.patch-scroll-frame {
+  position: relative;
+  min-height: 100svh;
+  isolation: isolate;
+}
+
+.patch-scroll-track[data-scroll-reveal] .patch-scroll-frame {
+  position: sticky;
+  top: 0;
+}
+
+.patch-scroll-content {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  min-height: 100svh;
+}
+
+.patch-scroll-content .patch-hero {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.patch-scroll-content .patch-hero-layout {
+  flex: 1;
+  min-height: 0;
+  padding-block: clamp(18px, 4svh, 52px);
+}
+
+.patch-scroll-content .patch-hero h1 {
+  font-size: clamp(46px, 5.1vw, 101px);
+  text-wrap: balance;
+}
+
+.patch-scroll-content .patch-hero-art {
+  width: min(100%, 73svh);
+  justify-self: center;
+  margin: 0;
+}
+
+.patch-scroll-cover {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  overflow: clip;
+  pointer-events: none;
+  background: radial-gradient(ellipse at 23% 19%, #1a1b1e, #090a0d);
+}
+
+.patch-scroll-poster {
+  position: absolute;
+  inset: 0;
+}
+
+.patch-scroll-poster i {
+  position: absolute;
+  bottom: 8%;
+  left: 11.7%;
+  width: min(8.7vw, 15svh);
+  height: 35%;
+  border-radius: 999px;
+  transform: translateX(-50%);
+  background: linear-gradient(90deg, #25262b, #36373d 15%, #111214 50%, #26272d 86%, #303238);
+  box-shadow: 14px 18px 14px #03050a90;
+}
+
+.patch-scroll-poster i:nth-child(2) {
+  left: 50%;
+  height: 58%;
+}
+
+.patch-scroll-poster i:nth-child(3) {
+  left: 88.3%;
+  height: 81%;
+}
+
+.patch-scroll-paths {
+  position: absolute;
+  width: 0;
+  height: 0;
+  visibility: hidden;
+}
+
+.patch-scroll-canvas {
+  position: absolute;
+  inset: 0;
+  display: none;
+  width: 100%;
+  height: 100%;
+}
+
+.patch-signal-mark {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: clamp(13px, 1.4vw, 21px);
+  aspect-ratio: 1;
+  object-fit: contain;
+  transform: translate(-50%, -50%);
+}
+
+.patch-signal-mark[hidden] {
+  display: none;
+}
+
+.patch-scroll-track[data-scroll-reveal] .patch-scroll-cover {
+  background: transparent;
+}
+
+.patch-scroll-track[data-scroll-reveal] .patch-scroll-poster {
+  visibility: hidden;
+}
+
+.patch-scroll-track[data-scroll-reveal] .patch-scroll-canvas {
+  display: block;
+}
+
+.patch-scroll-destination {
+  position: absolute;
+  top: var(--patch-scroll-travel);
+  left: 0;
+}
+
+.patch-scroll-hint {
+  position: absolute;
+  z-index: 3;
+  left: var(--patch-gutter);
+  bottom: max(24px, env(safe-area-inset-bottom));
+  display: none;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  color: #d7e5df;
+  font: 500 13px / 1 var(--sc-font-mono);
+  text-decoration: none;
+}
+
+.patch-scroll-track[data-scroll-reveal]:not([data-revealed]) .patch-scroll-hint {
+  display: inline-flex;
+}
+
+.patch-scroll-hint:hover {
+  color: #fff;
+}
+
+.patch-scroll-track[data-revealed] .patch-scroll-cover,
+.patch-scroll-track[data-static] .patch-scroll-cover {
+  display: none;
+}
+
+@media (max-width: 650px) {
+  .patch-scroll-track {
+    --patch-scroll-travel: 78svh;
+  }
+
+  .patch-scroll-content .patch-hero-layout {
+    align-content: space-evenly;
+    gap: 14px;
+  }
+
+  .patch-scroll-content .patch-hero h1 {
+    max-width: none;
+    font-size: clamp(34px, 9.7vw, 55px);
+  }
+
+  .patch-scroll-content .patch-hero-art {
+    width: min(100%, 35svh);
+  }
+}
+
+@media (max-width: 650px) and (max-height: 660px) {
+  .patch-scroll-content .patch-hero-art {
+    width: min(100%, 23svh);
+  }
+}
+
+@media (prefers-reduced-motion: reduce), (scripting: none), (max-height: 360px) {
+  .patch-scroll-cover,
+  .patch-scroll-track[data-scroll-reveal] .patch-scroll-hint {
+    display: none;
+  }
+
+  .patch-scroll-track[data-scroll-reveal]::after {
+    display: none;
+  }
+
+  .patch-scroll-track[data-scroll-reveal] .patch-scroll-frame {
+    position: relative;
+  }
+}
