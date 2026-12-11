@@ -1,0 +1,335 @@
+.patch-tool-demo .patch-bench-layout {
+  grid-template-columns: minmax(0, 0.78fr) minmax(0, 1.22fr);
+  gap: clamp(48px, 7vw, 115px);
+}
+
+.patch-landing--studio .patch-tool-box {
+  --patch-deck-height: clamp(26px, 3vw, 40px);
+  --case-shoulder: clamp(23px, 5.7%, 44px);
+  --case-lip: #ffffff19;
+  --jack-input: 66%;
+  --jack-exit: 43%;
+  --glass-base: #2a3443;
+  --glass-key: #57677f;
+  --glass-fill: #414f62;
+  --glass-spill: #7795c46e;
+  --glass-rim: #86aada25;
+  isolation: isolate;
+  padding: clamp(12px, 1.45vw, 22px);
+  border-color: transparent;
+  background: none;
+  box-shadow:
+    0 6px 0 #070708,
+    0 24px 48px #000a;
+}
+
+.patch-landing--studio[data-panel-light="warm"] .patch-tool-box {
+  --glass-base: #37302a;
+  --glass-key: #786652;
+  --glass-fill: #615346;
+  --glass-spill: #c2a98359;
+  --glass-rim: #dac2a325;
+}
+
+.patch-landing--studio .patch-tool-box[data-energized] {
+  --case-lip: #a4b8db47;
+  --deck-spill: var(--glass-spill);
+}
+
+.patch-landing--studio .patch-tool-demo .patch-tool-box {
+  --jack-input: 77%;
+}
+
+.patch-landing--studio .patch-bench-chapter--connections .patch-tool-box {
+  --jack-input: 63%;
+  --jack-exit: 68%;
+}
+
+.patch-landing--studio .patch-bench-chapter--skills .patch-tool-box {
+  --jack-exit: 37%;
+}
+
+/* Both layers end the diagonal at the same height as the fold across the case. */
+.patch-landing--studio .patch-tool-box::before,
+.patch-landing--studio .patch-tool-box::after {
+  position: absolute;
+  z-index: -1;
+  border-radius: 0 0 12px 12px;
+  clip-path: polygon(
+    var(--case-shoulder) 0,
+    calc(100% - var(--case-shoulder)) 0,
+    100% var(--case-face),
+    100% 100%,
+    0 100%,
+    0 var(--case-face)
+  );
+  content: "";
+  pointer-events: none;
+}
+
+.patch-landing--studio .patch-tool-box::before {
+  --case-face: var(--patch-deck-height);
+  inset: calc(-1 * var(--patch-deck-height) - 1px) -1px -1px;
+  background: linear-gradient(165deg, #48494e, #303135 65%, #232428);
+}
+
+.patch-landing--studio .patch-tool-box::after {
+  --case-face: calc(var(--patch-deck-height) - 1px);
+  inset: calc(-1 * var(--patch-deck-height)) 0 0;
+  background:
+    linear-gradient(90deg, transparent, var(--case-lip) 10% 88%, transparent) left var(--case-face)
+    / 100% 1px no-repeat,
+    repeating-linear-gradient(0deg, #ffffff07 0, transparent 1px 4px),
+    radial-gradient(
+      ellipse 24% calc(var(--patch-deck-height) * 0.85) at var(--jack-input) var(--case-face),
+      var(--deck-spill, transparent),
+      transparent
+    ),
+    linear-gradient(
+      180deg,
+      #292a2d,
+      #191a1d calc(var(--case-face) * 0.75),
+      #25262a calc(var(--case-face) + 1px),
+      #16171a calc(var(--case-face) + 40px),
+      #252629
+    );
+}
+
+.patch-panel-top {
+  position: absolute;
+  z-index: -1;
+  inset: calc(-1 * var(--patch-deck-height) - 1px) -1px auto;
+  height: var(--patch-deck-height);
+  pointer-events: none;
+}
+
+.patch-tool-glass {
+  position: relative;
+  isolation: isolate;
+  overflow: clip;
+  border: 1px solid #060607;
+  border-radius: 8px;
+  color: #f5f8fc;
+  box-shadow:
+    0 1px 1px #ffffff30,
+    0 0 0 3px #0006;
+  transition: box-shadow 90ms ease-out;
+}
+
+.patch-tool-box[data-energized] .patch-tool-glass {
+  box-shadow:
+    0 1px 1px #bdcbe15e,
+    0 0 0 3px #90b4eb12,
+    0 0 13px var(--glass-rim);
+}
+
+.patch-tool-glass::after {
+  position: absolute;
+  z-index: 1;
+  inset: 1px;
+  border: 1px solid #d5e5ff16;
+  border-top-color: #e4ecff3b;
+  border-radius: 7px;
+  box-shadow: inset 0 2px 7px #0006;
+  content: "";
+  pointer-events: none;
+}
+
+.patch-tool-backlight {
+  --glass-reeds: repeating-linear-gradient(
+    90deg,
+    #0001 0px,
+    #ffffff06 2px,
+    #ffffff02 5px,
+    transparent 7px,
+    #0001 10px
+  );
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background-color: var(--glass-base);
+  background-image:
+    var(--glass-reeds),
+    radial-gradient(ellipse at var(--jack-input) 0%, var(--glass-key), transparent 76%),
+    radial-gradient(ellipse at 15% 92%, var(--glass-fill), transparent 75%);
+  pointer-events: none;
+}
+
+.patch-landing--studio[data-panel-glass="satin"] .patch-tool-backlight {
+  --glass-reeds: none;
+}
+
+.patch-tool-backlight canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.patch-tool-display {
+  padding: clamp(22px, 3.2vw, 43px);
+  text-shadow: 0 1px 2px #07111b55;
+}
+
+.patch-tool-label {
+  display: block;
+  margin: 0;
+  color: #d7dfe9;
+  font: 11px / 1.5 var(--sc-font-mono);
+}
+
+.patch-tool-request p {
+  margin: 8px 0 clamp(20px, 3vw, 35px);
+  font-size: clamp(21px, 2.45vw, 35px);
+  font-weight: 530;
+  letter-spacing: -0.05em;
+  line-height: 1.12;
+  text-wrap: balance;
+}
+
+.patch-tool-route {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 9px;
+  row-gap: 5px;
+  padding: 11px 12px;
+  border: 1px solid #cfe3ff36;
+  border-radius: 5px;
+  background: #0b121e48;
+  font-size: 13px;
+}
+
+.patch-tool-route strong {
+  font-weight: 620;
+}
+
+.patch-tool-route span {
+  margin-inline-start: auto;
+  color: #e2e9f4;
+  font: 11px / 1.45 var(--sc-font-mono);
+}
+
+.patch-tool-response {
+  margin-block-start: 22px;
+}
+
+.patch-tool-response ul {
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.patch-tool-response li {
+  display: grid;
+  grid-template-columns: 3ch 1fr;
+  gap: 12px;
+  padding: 11px 0;
+  border-top: 1px solid #d8e6ff3a;
+  font-size: clamp(14px, 1.2vw, 16px);
+  line-height: 1.4;
+}
+
+.patch-tool-response li span:first-child {
+  padding-block-start: 2px;
+  color: #d5e4fa;
+  font: 11px / 1.4 var(--sc-font-mono);
+}
+
+.patch-landing--studio[data-live-ready] .patch-tool-route,
+.patch-landing--studio[data-live-ready] .patch-tool-response {
+  transition: opacity 120ms ease-out;
+}
+
+.patch-landing--studio[data-live-ready]
+  .patch-tool-box:not([data-energized])
+  .patch-tool-backlight {
+  --glass-base: #141518;
+  --glass-key: transparent;
+  --glass-fill: transparent;
+}
+
+.patch-landing--studio[data-live-ready] .patch-tool-box:not([data-energized]) .patch-tool-route,
+.patch-landing--studio[data-live-ready] .patch-tool-box:not([data-energized]) .patch-tool-response {
+  opacity: 0.15;
+}
+
+.patch-landing--studio[data-live-ready] .patch-tool-box[data-energized] .patch-tool-route {
+  transition-delay: 25ms;
+}
+
+.patch-landing--studio[data-live-ready] .patch-tool-box[data-energized] .patch-tool-response {
+  transition-delay: 110ms;
+}
+
+.patch-landing--studio .patch-tool-glass .patch-example-results {
+  padding: clamp(16px, 3vw, 34px);
+  border: 0;
+  background: transparent;
+  color: #f5f8fc;
+}
+
+.patch-landing--studio .patch-tool-glass .patch-results-head,
+.patch-landing--studio .patch-tool-glass .patch-example-results li {
+  border-color: #d8e6ff3a;
+}
+
+.patch-landing--studio .patch-tool-glass .patch-results-head span,
+.patch-landing--studio .patch-tool-glass .patch-example-results strong {
+  color: #d3d9e3;
+}
+
+@media (min-width: 801px) {
+  .patch-landing--studio .patch-bench-chapter--connections .patch-bench-layout,
+  .patch-landing--studio .patch-bench-chapter--clients .patch-example-layout {
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  }
+
+  .patch-landing--studio .patch-bench-chapter--connections .patch-bench-copy,
+  .patch-landing--studio .patch-bench-chapter--clients .patch-example-intro {
+    grid-area: 1 / 2;
+  }
+
+  .patch-landing--studio .patch-bench-chapter--connections .patch-tool-box,
+  .patch-landing--studio .patch-bench-chapter--clients .patch-tool-box {
+    grid-area: 1 / 1;
+  }
+}
+
+@media (max-width: 800px) {
+  .patch-tool-demo .patch-bench-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .patch-landing--studio .patch-bench-chapter .patch-tool-box {
+    --jack-input: 91%;
+    --jack-exit: 88%;
+  }
+
+  .patch-landing--studio .patch-bench-chapter .patch-bench-copy,
+  .patch-landing--studio .patch-bench-chapter--clients .patch-example-intro {
+    padding-right: 55px;
+  }
+
+  .patch-landing--studio .patch-bench-chapter--clients .patch-example-layout {
+    gap: 64px;
+  }
+}
+
+@media (max-width: 650px) {
+  .patch-tool-display {
+    padding: 20px 17px;
+  }
+}
+
+@media (max-width: 360px) {
+  .patch-tool-route span {
+    flex-basis: calc(100% - 26px);
+    margin-inline-start: 26px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .patch-tool-glass {
+    transition: none;
+  }
+}

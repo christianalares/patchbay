@@ -1,0 +1,605 @@
+body:has(.patch-landing) {
+  margin: 0;
+  background: #111615;
+}
+
+.patch-landing {
+  --sc-canvas: #111615;
+  --sc-surface: #1c2320;
+  --sc-ink: #edf0e7;
+  --sc-ink-soft: #bac3b8;
+  --sc-accent: #ff7949;
+  --sc-accent-ink: #20150f;
+  --sc-font-display: "Helvetica Neue", Arial, sans-serif;
+  --sc-font-text: "Helvetica Neue", Arial, sans-serif;
+  --sc-font-mono: "SFMono-Regular", Consolas, monospace;
+  --patch-gutter: clamp(24px, 5.3vw, 92px);
+  background: var(--sc-canvas);
+  color: var(--sc-ink);
+  font-family: var(--sc-font-text);
+  -webkit-font-smoothing: antialiased;
+}
+
+.patch-container {
+  width: min(1512px, calc(100% - var(--patch-gutter) * 2));
+  margin-inline: auto;
+}
+
+.patch-site-header,
+.patch-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  min-height: 72px;
+  font-size: 14px;
+  line-height: 1.3;
+}
+
+.patch-site-header {
+  position: relative;
+  z-index: 3;
+  border-bottom: 1px solid #343c36;
+}
+
+.patch-site-header nav {
+  display: flex;
+  align-items: center;
+  gap: clamp(16px, 3vw, 52px);
+}
+
+.patch-site-header a,
+.patch-footer a {
+  text-decoration: none;
+}
+
+.patch-nav-example,
+.patch-footer > a:last-child {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  color: var(--sc-ink-soft);
+}
+
+.patch-site-header a:hover,
+.patch-footer a:hover {
+  color: var(--sc-accent);
+}
+
+.patch-wordmark {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 44px;
+  color: inherit;
+  font-size: 17px;
+  font-weight: 650;
+  letter-spacing: -0.035em;
+}
+
+.patch-wordmark svg {
+  width: 25px;
+  height: 25px;
+}
+
+.patch-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  min-height: 44px;
+  color: inherit;
+  text-decoration: none;
+  font-weight: 620;
+}
+
+.patch-action {
+  width: max-content;
+  min-height: 52px;
+  padding: 8px 17px;
+  border: 1px solid transparent;
+  background: var(--sc-accent);
+  color: var(--sc-accent-ink);
+  font-size: 15px;
+  line-height: 1.2;
+  transition: background-color 160ms ease;
+}
+
+.patch-action:hover {
+  background: #ff9875;
+}
+
+.patch-landing :focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 4px;
+  border-radius: 0;
+}
+
+.patch-landing .patch-skip-link {
+  position: absolute;
+  z-index: 6;
+  top: 12px;
+  left: var(--patch-gutter);
+  padding-inline: 14px;
+  background: var(--sc-ink);
+  color: var(--sc-canvas);
+  transform: translateY(calc(-100% - 18px));
+}
+
+.patch-landing .patch-skip-link:focus {
+  outline-color: var(--sc-ink);
+  transform: none;
+}
+
+.patch-hero {
+  position: relative;
+  isolation: isolate;
+  overflow: clip;
+}
+
+.patch-hero-layout {
+  min-height: min(800px, calc(100svh - 72px));
+  display: grid;
+  grid-template-columns: minmax(0, 0.94fr) minmax(0, 1.06fr);
+  align-items: center;
+  padding-block: 34px 46px;
+}
+
+.patch-hero-field {
+  position: absolute;
+  inset: -5% -5% -6% 18%;
+  z-index: -1;
+  background:
+    radial-gradient(ellipse at 70% 42%, #303b33 0%, #19221e 36%, transparent 68%),
+    radial-gradient(ellipse at 73% 80%, #251b17 2%, transparent 54%);
+}
+
+.patch-hero-copy {
+  position: relative;
+  z-index: 2;
+  width: calc(100% + 24px);
+}
+
+.patch-hero h1,
+.patch-landing h2 {
+  margin: 0;
+  font-family: var(--sc-font-display);
+  font-weight: 510;
+  letter-spacing: -0.065em;
+  line-height: 1;
+}
+
+.patch-hero h1 {
+  font-size: clamp(52px, 6.05vw, 113px);
+}
+
+.patch-hero-copy p {
+  max-width: 39ch;
+  margin: 28px 0 30px;
+  color: var(--sc-ink-soft);
+  font-size: clamp(17px, 1.35vw, 21px);
+  line-height: 1.55;
+  text-wrap: pretty;
+}
+
+.patch-hero-art {
+  position: relative;
+  min-width: 0;
+  margin: -4% -13% -5% -9%;
+  aspect-ratio: 1120 / 1040;
+}
+
+.patch-hero-instrument {
+  position: absolute;
+  inset: 0;
+  filter: drop-shadow(12px 30px 22px #090e0bcf);
+}
+
+.patch-hero-instrument::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  mask: url("./patchbay-hardware.webp") center / 100% 100% no-repeat;
+  background:
+    linear-gradient(118deg, transparent 44%, #ffe1c13b 50%, transparent 58%) 100% 0 / 280% 100%;
+  mix-blend-mode: screen;
+  pointer-events: none;
+  opacity: 0;
+  animation: patch-metal-reveal 1450ms cubic-bezier(0.35, 0.1, 0.45, 1) 160ms both;
+}
+
+@keyframes patch-metal-reveal {
+  0% {
+    opacity: 0;
+    background-position-x: 100%;
+  }
+  35%,
+  62% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    background-position-x: 0%;
+  }
+}
+
+.patch-hero-art img {
+  width: 100%;
+  height: auto;
+}
+
+.patch-hero-reticle {
+  position: absolute;
+  inset: 12% 13% 14% 12%;
+  border: 1px solid #d2e0ce15;
+  pointer-events: none;
+}
+
+.patch-hero-reticle::before,
+.patch-hero-reticle::after {
+  content: "";
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  border: 1px solid #afc0ab82;
+}
+
+.patch-hero-reticle::before {
+  inset: -1px auto auto -1px;
+  border-right: 0;
+  border-bottom: 0;
+}
+
+.patch-hero-reticle::after {
+  inset: auto -1px -1px auto;
+  border-top: 0;
+  border-left: 0;
+}
+
+.patch-hero-rule {
+  height: 1px;
+  background: #343c36;
+}
+
+.patch-routing {
+  --sc-ink: #f0eee6;
+  --sc-ink-soft: #d3bfb1;
+  color: var(--sc-ink);
+  background: #211a17;
+}
+
+.patch-routing-stage {
+  display: grid;
+  align-content: center;
+  min-height: 660px;
+  padding-block: 24px 30px;
+  background: radial-gradient(ellipse at 53% 56%, #34241d 0%, #211a17 72%);
+}
+
+.patch-routing-layout h2,
+.patch-example-intro h2 {
+  font-size: clamp(46px, 5.15vw, 79px);
+}
+
+.patch-diagram {
+  max-width: 980px;
+  margin: clamp(18px, 3.6vh, 37px) auto 0;
+}
+
+.patch-diagram-board {
+  position: relative;
+  aspect-ratio: 980 / 420;
+  border-block: 1px solid #6b5349;
+  background: radial-gradient(circle, #a685743e 0.65px, transparent 0.85px) center / 17px 17px;
+}
+
+.patch-diagram-board svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.patch-rail,
+.patch-trace {
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke: var(--sc-accent);
+}
+
+.patch-rail {
+  stroke-width: 2;
+}
+
+.patch-trace {
+  opacity: 0;
+  stroke: #ffd2af;
+  stroke-width: 6;
+  stroke-dasharray: 14 112;
+  stroke-dashoffset: calc(14 - var(--sc-p, 0) * 95);
+}
+
+.patch-diagram[data-phase="mark"] .patch-rail {
+  stroke-width: calc(18 - var(--sc-p, 0) * 27);
+}
+
+.patch-diagram[data-phase="mark"] .patch-trace {
+  opacity: 0.95;
+}
+
+.patch-diagram-labels {
+  position: absolute;
+  inset: 2.7% 0;
+  display: grid;
+  grid-template-rows: repeat(3, 1fr);
+  transition: opacity 240ms ease;
+}
+
+.patch-diagram[data-phase="mark"] .patch-diagram-labels {
+  opacity: 0;
+}
+
+.patch-diagram-row {
+  display: grid;
+  grid-template-columns: 30% 40% 30%;
+  align-items: center;
+  font-size: clamp(12px, 1.28vw, 18px);
+  line-height: 1.25;
+}
+
+.patch-diagram-row > strong {
+  grid-column: 3;
+  padding-left: 14px;
+}
+
+.patch-diagram-row span {
+  display: block;
+  margin-top: 4px;
+  color: var(--sc-ink-soft);
+  font-size: clamp(11px, 1.1vw, 15px);
+}
+
+.patch-diagram-caption {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 10px;
+  color: var(--sc-ink-soft);
+  font: 12px / 1.35 var(--sc-font-mono);
+}
+
+.patch-lab {
+  --sc-ink: #1d2722;
+  --sc-ink-soft: #46534b;
+  --sc-accent: #a63e1c;
+  color: var(--sc-ink);
+  background: #e7ece2;
+  padding-block: clamp(72px, 10.5vw, 152px);
+}
+
+.patch-example-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(38px, 7vw, 110px);
+}
+
+.patch-example-intro h2 {
+  max-width: 15ch;
+}
+
+.patch-example-intro p {
+  max-width: 39ch;
+  margin: 22px 0 26px;
+  color: var(--sc-ink-soft);
+  font-size: 17px;
+  line-height: 1.55;
+}
+
+.patch-client-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+
+.patch-client-picker legend {
+  margin-bottom: 9px;
+  padding: 0;
+  color: var(--sc-ink-soft);
+  font: 12px / 1.4 var(--sc-font-mono);
+}
+
+.patch-client-picker button {
+  min-height: 44px;
+  padding: 5px 13px;
+  border: 1px solid #829087;
+  background: transparent;
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 550;
+}
+
+.patch-client-picker button:hover {
+  border-color: var(--sc-ink);
+}
+
+.patch-client-picker button[aria-pressed="true"] {
+  border-color: var(--sc-ink);
+  background: var(--sc-ink);
+  color: #edf0e7;
+}
+
+.patch-client-picker button:focus-visible {
+  outline-color: #1d2722;
+}
+
+.patch-example-results {
+  min-width: 0;
+  border-top: 3px solid var(--sc-accent);
+}
+
+.patch-results-head,
+.patch-example-results li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: baseline;
+  border-bottom: 1px solid #aeb9af;
+  padding: 14px 0;
+}
+
+.patch-results-head h3 {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.3;
+}
+
+.patch-results-head span {
+  color: var(--sc-ink-soft);
+  font: 12px / 1.3 var(--sc-font-mono);
+  text-align: right;
+}
+
+.patch-example-results ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.patch-example-results li strong {
+  color: var(--sc-ink-soft);
+  text-align: right;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.patch-close {
+  padding-block: clamp(72px, 10vw, 150px);
+  background: #111615;
+}
+
+.patch-close-content h2 {
+  margin-bottom: 28px;
+  font-size: clamp(52px, 7.7vw, 118px);
+}
+
+.patch-footer {
+  border-top: 1px solid #343c36;
+}
+
+@media (max-width: 930px) {
+  .patch-hero-layout {
+    min-height: min(690px, calc(100svh - 72px));
+  }
+
+  .patch-hero-copy {
+    width: calc(100% + 10px);
+  }
+
+  .patch-wide-break {
+    display: none;
+  }
+}
+
+@media (max-width: 650px) {
+  .patch-site-header {
+    min-height: 62px;
+  }
+
+  .patch-nav-example {
+    display: none;
+  }
+
+  .patch-hero-layout {
+    min-height: 0;
+    grid-template-columns: 1fr;
+    align-content: start;
+    padding-block: 42px 10px;
+  }
+
+  .patch-hero-copy {
+    width: 100%;
+  }
+
+  .patch-hero h1 {
+    max-width: 13ch;
+    font-size: clamp(44px, 10.8vw, 66px);
+  }
+
+  .patch-hero-copy p {
+    margin-block: 16px 21px;
+    font-size: 16px;
+  }
+
+  .patch-hero-art {
+    margin: -3% -7% -2% -7%;
+  }
+
+  .patch-hero-field {
+    inset: -2% -18% -3% -14%;
+    background: radial-gradient(ellipse at 68% 70%, #303b33 0%, #19221e 36%, transparent 68%);
+  }
+
+  .patch-routing {
+    max-height: 160svh;
+  }
+
+  .patch-routing-stage {
+    min-height: 0;
+    align-content: start;
+    padding-block: 18svh 24px;
+  }
+
+  .patch-routing-layout h2,
+  .patch-example-intro h2 {
+    font-size: clamp(40px, 9.5vw, 62px);
+  }
+
+  .patch-diagram {
+    margin-top: 24px;
+  }
+
+  .patch-diagram-row > strong {
+    padding-left: 7px;
+  }
+
+  .patch-diagram-caption,
+  .patch-diagram-row span {
+    font-size: 10px;
+  }
+
+  .patch-example-layout {
+    grid-template-columns: 1fr;
+    gap: 34px;
+  }
+
+  .patch-example-results li {
+    font-size: 15px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .patch-hero-instrument::after {
+    animation: none;
+  }
+
+  .patch-routing {
+    /* biome-ignore lint/complexity/noImportantStyles: The ScrollCraft engine sets the pinned height inline. */
+    height: auto !important;
+    max-height: none;
+  }
+
+  .patch-routing-stage {
+    height: auto;
+    min-height: 0;
+    padding-block: 64px;
+  }
+
+  .patch-diagram-labels,
+  .patch-action {
+    transition: none;
+  }
+}
