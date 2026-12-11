@@ -170,7 +170,11 @@ async function verifyDevelopmentStartup({
       await development.ready(`${dashboard}/health/ready`)
       await development.ready(site)
       await page.goto(site)
-      await expect(page.getByRole('heading', { name: 'Patchbay', exact: true })).toBeVisible()
+      const siteMain = page.getByRole('main')
+      await expect(siteMain.getByRole('heading', { level: 1 })).toBeVisible()
+      await expect(
+        siteMain.getByRole('link', { name: 'Open Patchbay', exact: true }).first(),
+      ).toHaveAttribute('href', 'https://app.patchbay.dev/login')
       await page.goto(`${dashboard}/setup`)
       const setupPanel = page.getByRole('main')
       await expect(
