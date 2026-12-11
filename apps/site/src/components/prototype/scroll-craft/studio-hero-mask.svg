@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1561" height="1008" viewBox="0 0 1561 1008">
+  <defs>
+    <path id="chassis" d="M119 520 203 112Q216 27 329 27H1238Q1337 28 1352 112L1439 520 1434 711Q1429 792 1339 799H214Q128 796 126 732Z"/>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="150%" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="30"/>
+    </filter>
+    <filter id="edge" x="-20%" y="-20%" width="140%" height="150%" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="7"/>
+    </filter>
+    <linearGradient id="tail-left" x2="0" y2="1">
+      <stop offset=".18" stop-color="#fff"/>
+      <stop offset=".62" stop-color="#fff" stop-opacity=".85"/>
+      <stop offset=".95" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="tail-center" x2="0" y2="1">
+      <stop offset=".74" stop-color="#fff"/>
+      <stop offset=".97" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <use href="#chassis" fill="#fff" stroke="#fff" stroke-width="54" opacity=".8" filter="url(#shadow)"/>
+  <use href="#chassis" fill="#fff" stroke="#fff" stroke-width="34" filter="url(#edge)"/>
+  <g fill="none" stroke-linecap="round" filter="url(#edge)">
+    <path d="M458 739C462 886 411 979 209 1012M681 739C665 865 711 972 865 1012" stroke="url(#tail-left)" stroke-width="95"/>
+    <path d="M569 738C565 835 568 932 614 1021" stroke="url(#tail-center)" stroke-width="93"/>
+  </g>
+</svg>
