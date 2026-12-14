@@ -145,6 +145,7 @@ export function createPostgresConnections(
     assertRevision(existing, revision)
     assertSupportedConnection(existing)
     const repair = await postgresConnectionRepair(db, id)
+
     if (repair?.state === 'review-required') {
       throw restoreReviewRequired()
     }
@@ -165,17 +166,21 @@ export function createPostgresConnections(
       if (edit) {
         return storage.transaction((db) => editableConnection(db, authority, edit))
       }
+
       await authority.assertWorkspace('manage')
     }
     const current = await check()
+
     if (current) {
       const { existing, repair } = current
+
       if (
         existing.adapter !== 'remote-mcp' ||
         (existing.oauthBinding && existing.oauthBinding.appId !== customMcpAppId)
       ) {
         return null
       }
+
       if (
         existing.oauthBinding &&
         existing.endpoint === settings.endpoint &&
@@ -184,6 +189,7 @@ export function createPostgresConnections(
       ) {
         return null
       }
+
       if (repair && repair.state !== 'repaired') {
         throw restoreReviewRequired()
       }
@@ -474,9 +480,11 @@ export function createPostgresConnections(
     },
     async create(authority: PostgresWorkspaceAuthority, input: unknown) {
       const parsed = connectionSettingsSchema.safeParse(input)
+
       if (!parsed.success) {
         throw inputInvalid()
       }
+
       const settings = parsed.data
       const oauth = await discoverOAuth(authority, settings)
 
