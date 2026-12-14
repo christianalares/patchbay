@@ -12,7 +12,12 @@ import {
   upstreamOAuthEndpointSchema,
 } from '@patchbay/contracts'
 import { isOperationError, OperationError, tryCatch } from '@patchbay/utils'
-import { mcpOAuthResource, oauthFetch, validateOAuthEndpoints } from './upstream-oauth-profile.js'
+import {
+  mcpOAuthResource,
+  oauthFetch,
+  supportsAuthorizationCodeWithPkce,
+  validateOAuthEndpoints,
+} from './upstream-oauth-profile.js'
 import {
   assertWorkspaceConnectionNetwork,
   assertWorkspaceOAuthNetwork,
@@ -27,13 +32,48 @@ function discoveryFailed() {
   )
 }
 
+function bearerChallenge(response: Response) {
+  // The SDK reads the first scheme and accepts DPoP. Isolate Bearer and its
+  // parameters, preserving any commas inside quoted values.
+  const header = response.headers.get('www-authenticate') ?? ''
+  let bearer = ''
+  let dpop = false
+
+  for (const [part] of header.matchAll(/(?:[^,"]|"(?:[^"\\]|\\.)*")+/g)) {
+    const value = part.trim()
+
+    if (/^[^\s=]+\s*=/.test(value)) {
+      if (bearer) {
+        bearer += `, ${value}`
+      }
+    } else if (bearer) {
+      break
+    } else if (/^Bearer(?:\s|$)/i.test(value)) {
+      bearer = value
+    } else if (/^DPoP(?:\s|$)/i.test(value)) {
+      dpop = true
+    }
+  }
+
+  if (!bearer && dpop) {
+    throw new OperationError(
+      'UPSTREAM_OAUTH_INVALID',
+      'This MCP server requires DPoP. Patchbay supports OAuth with Bearer tokens.',
+    )
+  }
+
+  response.headers.set('www-authenticate', bearer)
+
+  return extractWWWAuthenticateParams(response)
+}
+
 // Request only the opening MCP handshake. No saved credential, tool call or session follows.
 async function mcpChallenge(
   { endpoint, protocolVersion }: ConnectionSettings,
   signal: AbortSignal,
   dispatch: Parameters<typeof oauthFetch>[5],
 ) {
-  const target = upstreamOAuthEndpointSchema.parse({ url: endpoint })
+  const target = upstreamOAuthEndpointSchema.parse({ url: new URL(endpoint).href })
   const fetch = oauthFetch(
     target,
     false,
@@ -49,7 +89,7 @@ async function mcpChallenge(
         _meta: { [PROTOCOL_VERSION_META_KEY]: protocolVersion, [CLIENT_CAPABILITIES_META_KEY]: {} },
       }
     : { protocolVersion, capabilities: {}, clientInfo: { name: 'Patchbay', version: '0.1.0' } }
-  const response = await fetch(endpoint, {
+  const response = await fetch(target.url, {
     method: 'POST',
     headers: {
       Accept: 'application/json, text/event-stream',
@@ -59,7 +99,7 @@ async function mcpChallenge(
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
   })
 
-  return extractWWWAuthenticateParams(response)
+  return bearerChallenge(response)
 }
 
 export async function discoverCustomMcpOAuth(
@@ -71,6 +111,7 @@ export async function discoverCustomMcpOAuth(
   assertWorkspaceConnectionNetwork(workspaceId, settings, true)
   const { endpoint, protocolVersion } = settings
   const assertCurrent = () => signal.throwIfAborted()
+
   // Keep the actual document URLs selected by the SDK, including well-known fallbacks.
   let documentUrl = ''
   const fetchMetadata: FetchLike = async (input, init) => {
@@ -96,6 +137,7 @@ export async function discoverCustomMcpOAuth(
     )
     const resourceMetadataEndpoint = { url: documentUrl }
     const issuer = resource.authorization_servers?.[0]
+
     if (!issuer || resource.resource !== mcpOAuthResource(endpoint)) {
       throw discoveryFailed()
     }
@@ -109,13 +151,22 @@ export async function discoverCustomMcpOAuth(
       },
       true,
     )
+    const issuerOrigin = new URL(issuer).origin
     const metadata = await discoverAuthorizationServerMetadata(issuer, {
       protocolVersion,
-      fetchFn: fetchMetadata,
+      fetchFn: (input, init) => {
+        if (new URL(String(input)).origin !== issuerOrigin) {
+          throw discoveryFailed()
+        }
+
+        return fetchMetadata(input, init)
+      },
     })
+
     if (!metadata || metadata.issuer !== issuer) {
       throw discoveryFailed()
     }
+
     if (
       !metadata.registration_endpoint ||
       !metadata.token_endpoint_auth_methods_supported?.includes('none')
@@ -125,11 +176,8 @@ export async function discoverCustomMcpOAuth(
         'This server does not advertise dynamic registration for public OAuth clients. Choose another authentication method.',
       )
     }
-    if (
-      !metadata.response_types_supported.includes('code') ||
-      metadata.grant_types_supported?.includes('authorization_code') === false ||
-      !metadata.code_challenge_methods_supported?.includes('S256')
-    ) {
+
+    if (!supportsAuthorizationCodeWithPkce(metadata)) {
       throw new OperationError(
         'UPSTREAM_OAUTH_INVALID',
         'The authorization server must support authorization codes with S256 PKCE.',

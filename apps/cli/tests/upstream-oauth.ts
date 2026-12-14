@@ -26,6 +26,8 @@ export async function upstreamOAuthFixture(sameOriginResource = false, publicOri
     tokenMode: 'normal',
     registrationMode: 'normal',
     metadataMode: 'normal',
+    metadataProtocol: '',
+    supportsRefresh: true,
     challenge: '',
     expiresIn: 3600,
     scope: 'read',
@@ -65,6 +67,19 @@ export async function upstreamOAuthFixture(sameOriginResource = false, publicOri
       cookie: request.headers.cookie ?? '',
     })
     response.setHeader('Content-Type', 'application/json')
+    if (
+      controls.metadataProtocol &&
+      ['/metadata', '/resource-metadata', '/root-resource', '/challenged-resource'].includes(
+        url.pathname,
+      ) &&
+      request.headers['mcp-protocol-version'] !== controls.metadataProtocol
+    ) {
+      response.writeHead(400)
+      response.end('Incorrect protocol revision')
+
+      return
+    }
+
     if (sameOriginResource && url.pathname === '/mcp') {
       if (controls.challenge && !request.headers.authorization) {
         response.writeHead(401, { 'WWW-Authenticate': controls.challenge })
@@ -110,9 +125,9 @@ export async function upstreamOAuthFixture(sameOriginResource = false, publicOri
             ? {}
             : { registration_endpoint: `${origin}/register` }),
           response_types_supported: ['code'],
-          grant_types_supported: controls.omitInitialRefresh
-            ? ['authorization_code']
-            : ['authorization_code', 'refresh_token'],
+          grant_types_supported: controls.supportsRefresh
+            ? ['authorization_code', 'refresh_token']
+            : ['authorization_code'],
           code_challenge_methods_supported: ['S256'],
           token_endpoint_auth_methods_supported: [
             'none',

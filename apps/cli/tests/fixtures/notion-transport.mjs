@@ -25,6 +25,7 @@ const teamHost = 'team.example.test'
 const lookup = dns.lookup
 const request = https.request
 const paths = new Map([
+  ['/', '/mcp'],
   ['/.well-known/oauth-authorization-server', '/metadata'],
   ['/.well-known/oauth-protected-resource', '/root-resource'],
   ['/.well-known/oauth-protected-resource/mcp', '/resource-metadata'],

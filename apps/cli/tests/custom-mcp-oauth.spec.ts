@@ -61,39 +61,53 @@ test('a custom MCP Connection discovers OAuth, registers at sign-in and keeps th
   await page.getByRole('button', { name: 'Save Connection' }).click()
   await expect(page.getByRole('button', { name: 'Sign in with provider' })).toBeVisible()
   await expect(page.getByText(`${provider.origin}/authorize`, { exact: true })).toBeVisible()
+  await expect(page.getByText('None (public client)', { exact: true })).toBeVisible()
+  const callback = await page.getByText(/\/upstream\/oauth\/callback\//).textContent()
   await expect(page.getByLabel('OAuth client ID')).toHaveCount(0)
   await page.setViewportSize({ width: 390, height: 844 })
   await expect(page.getByRole('button', { name: 'Sign in with provider' })).toBeInViewport()
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+  const width = await page.evaluate(() => document.documentElement.scrollWidth)
+  expect(width).toBeLessThanOrEqual(390)
   await page.screenshot({
     path: test.info().outputPath('custom-oauth-mobile.png'),
     animations: 'disabled',
   })
   const id = new URL(page.url()).pathname.split('/').at(-2)
+
   if (!id) {
     throw new Error('Expected the saved Connection ID.')
   }
+
   const registrations = () => provider.traffic.filter(({ path }) => path === '/register')
   expect(registrations()).toHaveLength(0)
   expect(provider.traffic.every(({ authorization, cookie }) => !authorization && !cookie)).toBe(
     true,
   )
 
+  provider.controls.expiresIn = 60
   await consentWorkspaceOAuth(page, provider)
+  expect(callback).toBe(`${installation.url}${provider.callbacks[0]?.pathname}`)
   expect(registrations()).toHaveLength(1)
   expect(JSON.parse(registrations()[0]?.rawBody ?? '{}')).toMatchObject({
     token_endpoint_auth_method: 'none',
     scope: 'read',
-    redirect_uris: [`${installation.url}${provider.callbacks[0]?.pathname}`],
+    redirect_uris: [callback],
   })
   const exchange = provider.traffic.find(({ path }) => path === '/token')
   expect(exchange?.body.get('resource')).toBe(provider.resource.endpoint)
   expect(exchange?.body.get('client_id')).toMatch(/^registered-client-/)
   await confirmConnection(page)
+
   await app.restart()
+  await installation.advanceClock(60_000)
   const tools = await app.probe(page, workspace, id)
   expect(tools).toContainEqual(expect.objectContaining({ name: 'search' }))
-  expect(provider.resource.calls.at(-1)?.authorization).toBe('Bearer access-private-secret-canary')
+  const refresh = provider.traffic.find(({ body }) => body.get('grant_type') === 'refresh_token')
+  expect(refresh?.body.get('client_id')).toBe(exchange?.body.get('client_id'))
+  expect(refresh?.body.get('resource')).toBe(provider.resource.endpoint)
+  expect(provider.resource.calls.at(-1)?.authorization).toBe(
+    'Bearer access-private-rotated-secret-canary',
+  )
   expect(registrations()).toHaveLength(1)
   expect(JSON.stringify(app.output())).not.toContain('secret-canary')
 })
@@ -167,14 +181,21 @@ test('custom MCP OAuth follows the Bearer challenge and requests only the challe
   page,
   mcp: { provider, workspace },
 }) => {
-  provider.controls.challenge = `Bearer resource_metadata="${provider.origin}/challenged-resource", scope="mcp:use"`
+  provider.controls.challenge = [
+    'Basic realm="One, two"',
+    `Bearer resource_metadata="${provider.origin}/challenged-resource", scope="mcp:use"`,
+    'DPoP scope="other"',
+  ].join(', ')
+  provider.controls.resource = provider.origin
   provider.controls.scope = 'mcp:use'
   provider.controls.iss = false
+
   const response = await page.request.post(`${installation.url}/api${workspace}/connections`, {
     headers: { Origin: installation.url, 'X-Patchbay-Request': '1' },
-    data: oauthSettings(provider.resource.endpoint),
+    data: oauthSettings(provider.origin),
   })
-  expect(response.status(), await response.text()).toBe(201)
+  const message = await response.text()
+  expect(response.status(), message).toBe(201)
   const body: unknown = await response.json()
   const { id } = connectionIdSchema.strip().parse(body)
   await page.goto(`${installation.url}${workspace}/connections/${id}/authentication`)
@@ -184,7 +205,9 @@ test('custom MCP OAuth follows the Bearer challenge and requests only the challe
   expect(requests).toContain('/challenged-resource')
   expect(requests).not.toContain('/resource-metadata')
   const requested = provider.traffic.find(({ path }) => path === '/authorize')
-  expect(new URL(requested?.url ?? '').searchParams.get('scope')).toBe('mcp:use')
+  const parameters = new URL(requested?.url ?? '').searchParams
+  expect(parameters.get('scope')).toBe('mcp:use')
+  expect(parameters.get('resource')).toBe(provider.origin)
   await confirmConnection(page)
 })
 
@@ -211,6 +234,11 @@ test('custom MCP discovery requires Workspace management and rejects untrusted o
     expect(deniedBody).toMatchObject({ error: { code: 'TARGET_DENIED' } })
     expect(provider.traffic.map(({ path }) => path)).toEqual(['/mcp'])
 
+    provider.controls.challenge = `DPoP resource_metadata="${provider.origin}/challenged-resource"`
+    const unsupported = await create()
+    expect(unsupported.status()).toBe(400)
+    expect(provider.traffic.some(({ path }) => path === '/challenged-resource')).toBe(false)
+
     provider.controls.challenge = ''
     provider.controls.resource = provider.origin
     const broader = await create()
@@ -230,7 +258,8 @@ test('custom MCP discovery requires Workspace management and rejects untrusted o
     expect(privateBody).toMatchObject({ error: { code: 'TARGET_DENIED' } })
     provider.controls.tokenEndpoint = ''
     const created = await create()
-    expect(created.status(), await created.text()).toBe(201)
+    const message = await created.text()
+    expect(created.status(), message).toBe(201)
     const body: unknown = await created.json()
     const { id } = connectionIdSchema.strip().parse(body)
     const start = () => {
@@ -245,6 +274,12 @@ test('custom MCP discovery requires Workspace management and rejects untrusted o
     expect(provider.traffic.some(({ path }) => path === '/register')).toBe(false)
 
     provider.controls.tokenEndpoint = ''
+    provider.controls.iss = false
+    const downgraded = await start()
+    expect(downgraded.ok()).toBe(false)
+    expect(provider.traffic.some(({ path }) => path === '/register')).toBe(false)
+
+    provider.controls.iss = true
     provider.controls.registrationMode = 'denied'
     const rejected = await start()
     const rejection = await rejected.text()
@@ -263,6 +298,8 @@ test('custom MCP uses root metadata and respects an issuer with no scopes or ref
   mcp: { provider, workspace },
 }) => {
   provider.controls.metadataMode = 'root'
+  provider.controls.metadataProtocol = '2025-11-25'
+  provider.controls.supportsRefresh = false
   provider.controls.omitInitialRefresh = true
   provider.controls.omitScope = true
   await page.goto(`${installation.url}${workspace}/connections/new/mcp`)
