@@ -147,14 +147,13 @@ export function configureConnection(
           : 'ready'
         : existing.credentialStatus,
     encryptedCredential:
-      credential.type === 'none' ||
-      (credential.type === 'oauth' && existing?.credentialType !== 'oauth')
+      credential.type === 'none' || (credential.type === 'oauth' && bindingChanged)
         ? null
         : (existing?.encryptedCredential ?? null),
     credentialRevision:
       (existing?.credentialRevision ?? 0) + (credentialChanged || !existing ? 1 : 0),
-    oauthBinding: existing?.oauthBinding ?? null,
-    oauthRefreshPending: existing?.oauthRefreshPending ?? false,
+    oauthBinding: bindingChanged ? null : (existing?.oauthBinding ?? null),
+    oauthRefreshPending: bindingChanged ? false : (existing?.oauthRefreshPending ?? false),
     credentialGeneration:
       (existing?.credentialGeneration ?? 0) + (existing ? (credentialChanged ? 1 : 0) : 1),
     revision: (existing?.revision ?? 0) + 1,
