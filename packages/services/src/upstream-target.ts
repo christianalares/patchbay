@@ -6,7 +6,11 @@ import type { FetchLike } from '@modelcontextprotocol/client'
 import type { ConnectionSettings } from '@patchbay/contracts'
 import { OperationError } from '@patchbay/utils'
 import ipaddr from 'ipaddr.js'
-import { type DiscoveryBudget, readUpstreamResponse } from './upstream-response.js'
+import {
+  type DiscoveryBudget,
+  readUpstreamResponse,
+  type UpstreamResponseProfile,
+} from './upstream-response.js'
 
 export function targetDenied() {
   return new OperationError(
@@ -75,7 +79,7 @@ export function createTargetFetch(
   signal: AbortSignal,
   assertCurrent: () => void,
   handoff?: (start: () => Promise<Response>, init?: RequestInit) => Promise<Response>,
-  operation?: { url: URL; responseProfile: 'openapi' | 'oauth' | 'metadata' },
+  operation?: { url: URL; responseProfile: UpstreamResponseProfile },
   discoveryBudget?: DiscoveryBudget,
 ): FetchLike {
   const base = validateTarget(settings, settings.credential.type !== 'none')

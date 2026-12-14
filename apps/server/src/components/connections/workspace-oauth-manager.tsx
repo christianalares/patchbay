@@ -119,6 +119,35 @@ export function WorkspaceBundledOAuthManager({ id, attemptId }: { id: string; at
                   ? 'Sign in to Slack and choose the workspace to authorize.'
                   : 'Sign in with the provider to authorize this Connection.'}
           </p>
+          {saved.discovery && !saved.connected && (
+            <div className="space-y-3 rounded-lg border p-4 text-sm">
+              <h2 className="font-medium">Review OAuth settings</h2>
+              <p className="text-muted-foreground">
+                Check these addresses before signing in. Patchbay registers a client with the
+                provider when you continue.
+              </p>
+              <dl className="grid gap-2 sm:grid-cols-[auto_1fr] sm:gap-x-5">
+                {[
+                  ['MCP resource', saved.discovery.resource],
+                  ['Issuer', saved.discovery.issuer],
+                  ['Sign-in URL', saved.discovery.authorizationEndpoint.url],
+                  ['Registration URL', saved.discovery.registrationEndpoint?.url],
+                  ['Token URL', saved.discovery.tokenEndpoint.url],
+                  [
+                    'Requested permissions',
+                    saved.discovery.scopes.join(', ') || 'Provider defaults',
+                  ],
+                ].map(([label, value]) => {
+                  return (
+                    <div key={label} className="contents">
+                      <dt className="text-muted-foreground">{label}</dt>
+                      <dd className="break-all">{value}</dd>
+                    </div>
+                  )
+                })}
+              </dl>
+            </div>
+          )}
           {saved.hasGrant && <ProviderPermissions scopes={saved.scopes} />}
           {saved.preregistered && !saved.managedSlackApp && (
             <p className="text-sm">

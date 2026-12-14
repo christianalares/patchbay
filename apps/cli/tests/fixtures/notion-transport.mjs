@@ -4,7 +4,7 @@ import https from 'node:https'
 import { syncBuiltinESMExports } from 'node:module'
 
 const transport = process.env.PATCHBAY_TEST_NOTION_ORIGIN
-const origin = 'https://mcp.notion.com'
+const mcpHosts = new Set(['mcp.notion.com', 'custom.example.test'])
 const restOrigin = process.env.PATCHBAY_TEST_NOTION_REST_ORIGIN
 const triggerOrigin = process.env.PATCHBAY_TEST_TRIGGER_ORIGIN
 const googleOrigin = process.env.PATCHBAY_TEST_GOOGLE_ORIGIN
@@ -26,7 +26,9 @@ const lookup = dns.lookup
 const request = https.request
 const paths = new Map([
   ['/.well-known/oauth-authorization-server', '/metadata'],
+  ['/.well-known/oauth-protected-resource', '/root-resource'],
   ['/.well-known/oauth-protected-resource/mcp', '/resource-metadata'],
+  ['/challenged-resource', '/challenged-resource'],
   ['/register', '/register'],
   ['/token', '/token'],
   ['/mcp', '/mcp'],
@@ -34,7 +36,7 @@ const paths = new Map([
 
 dns.lookup = (hostname, options) => {
   if (
-    hostname === 'mcp.notion.com' ||
+    mcpHosts.has(hostname) ||
     (restOrigin && hostname === 'api.notion.com') ||
     (triggerOrigin && hostname === 'api.trigger.dev') ||
     (googleOrigin && ['accounts.google.com', 'oauth2.googleapis.com'].includes(hostname)) ||
@@ -97,14 +99,14 @@ https.request = (url, options, callback) => {
     return http.request(new URL('/mcp', teamOrigin), fixtureOptions, callback)
   }
 
-  if (!(url instanceof URL) || url.origin !== origin) {
+  if (!(url instanceof URL) || !mcpHosts.has(url.host)) {
     return request(url, options, callback)
   }
 
   const path = paths.get(url.pathname)
 
   if (!path || url.search) {
-    throw new Error('Unexpected Notion fixture endpoint.')
+    throw new Error('Unexpected MCP fixture endpoint.')
   }
 
   const { lookup: _lookup, ...fixtureOptions } = options

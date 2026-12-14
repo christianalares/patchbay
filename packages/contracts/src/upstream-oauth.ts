@@ -100,6 +100,16 @@ export const bundledOAuthBindingSchema = z.strictObject({
 })
 export type BundledOAuthBinding = z.infer<typeof bundledOAuthBindingSchema>
 export const bundledOAuthStatusSchema = z.strictObject({
+  discovery: upstreamOAuthSetupSchema
+    .pick({
+      issuer: true,
+      resource: true,
+      authorizationEndpoint: true,
+      registrationEndpoint: true,
+      tokenEndpoint: true,
+      scopes: true,
+    })
+    .optional(),
   revision: z.int().positive(),
   connected: z.boolean(),
   hasGrant: z.boolean(),

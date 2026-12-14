@@ -1,5 +1,6 @@
 import { registerClient } from '@modelcontextprotocol/client'
 import type { UpstreamOAuthSetup } from '@patchbay/contracts'
+import { isOperationError, OperationError, tryCatch } from '@patchbay/utils'
 import { z } from 'zod'
 import {
   clientSchema,
@@ -56,6 +57,7 @@ export async function prepareUpstreamOAuth(
     metadata.authorization_endpoint !== setup.authorizationEndpoint.url ||
     metadata.token_endpoint !== setup.tokenEndpoint.url ||
     !metadata.response_types_supported.includes('code') ||
+    metadata.grant_types_supported?.includes('authorization_code') === false ||
     !metadata.code_challenge_methods_supported.includes('S256') ||
     !metadata.token_endpoint_auth_methods_supported.includes(setup.clientAuthMethod)
   ) {
@@ -110,28 +112,45 @@ export async function prepareUpstreamOAuth(
       throw oauthInput()
     }
 
-    const result = await registerClient(setup.issuer, {
-      metadata,
-      clientMetadata: {
-        client_name: 'Patchbay upstream Connection',
-        redirect_uris: [callback],
-        grant_types: ['authorization_code', 'refresh_token'],
-        response_types: ['code'],
-        token_endpoint_auth_method: setup.clientAuthMethod,
-      },
-      scope: setup.scopes.join(' '),
-      fetchFn: oauthFetch(
-        setup.registrationEndpoint,
-        dev,
-        'oauth',
-        budget(),
-        assertCurrent,
-        dispatchRegistration,
-      ),
+    const fetchFn = oauthFetch(
+      setup.registrationEndpoint,
+      dev,
+      'oauth',
+      budget(),
+      assertCurrent,
+      dispatchRegistration,
+    )
+    const [error, result] = await tryCatch(() => {
+      return registerClient(setup.issuer, {
+        metadata,
+        clientMetadata: {
+          client_name: 'Patchbay upstream Connection',
+          redirect_uris: [callback],
+          grant_types:
+            metadata.grant_types_supported?.includes('refresh_token') === false
+              ? ['authorization_code']
+              : ['authorization_code', 'refresh_token'],
+          response_types: ['code'],
+          token_endpoint_auth_method: setup.clientAuthMethod,
+        },
+        ...(setup.scopes.length > 0 && { scope: setup.scopes.join(' ') }),
+        fetchFn,
+      })
     })
 
-    if (result.token_endpoint_auth_method !== setup.clientAuthMethod) {
-      throw oauthInput()
+    if (error && isOperationError(error)) {
+      throw error
+    }
+    if (
+      error ||
+      result.token_endpoint_auth_method !== setup.clientAuthMethod ||
+      result.redirect_uris.length !== 1 ||
+      result.redirect_uris[0] !== callback
+    ) {
+      throw new OperationError(
+        'UPSTREAM_OAUTH_INVALID',
+        'The provider could not complete dynamic client registration. Check that it accepts this callback URL or choose another authentication method.',
+      )
     }
 
     client = clientSchema.parse({ ...result, issuer: setup.issuer })

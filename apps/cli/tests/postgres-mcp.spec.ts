@@ -280,9 +280,7 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
       await expect(page.getByRole('link', { name: app, exact: true })).toBeVisible()
     }
     await page.getByRole('link', { name: /Add MCP server/ }).click()
-    await expect(page.getByRole('radio', { name: 'Sign in with OAuth', exact: true })).toHaveCount(
-      0,
-    )
+    await expect(page.getByRole('radio', { name: 'Sign in with OAuth', exact: true })).toBeVisible()
     await page.getByLabel('Connection name', { exact: true }).fill('PostgreSQL MCP fixture')
     await page.getByLabel('Server URL', { exact: true }).fill('https://mcp.notion.com/mcp')
     await page.getByText('Advanced settings', { exact: true }).click()

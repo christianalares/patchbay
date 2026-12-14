@@ -2,6 +2,7 @@ import {
   bundledOAuthBindingSchema,
   bundledOAuthCreateSchema,
   bundledOpenapiCreateSchema,
+  type ConnectionSettings,
   connectionEditSchema,
   connectionIdSchema,
   connectionSettingsSchema,
@@ -33,6 +34,7 @@ import {
   type createConsumerCoordinator,
   dispatchUnderConsumerAuthority,
 } from './consumer-coordinator.js'
+import { customMcpAppId, discoverCustomMcpOAuth } from './custom-mcp-oauth.js'
 import { postgresUpstreamOAuthCallback } from './oauth-guidance.js'
 import { type PostgresWorkspaceAuthority, requireWorkspaceAccess } from './postgres-auth.js'
 import {
@@ -133,31 +135,93 @@ export function createPostgresConnections(
     })
   }
 
+  async function editableConnection(
+    db: NodePgDatabase,
+    authority: PostgresWorkspaceAuthority,
+    { id, revision }: Pick<Saved, 'id' | 'revision'>,
+  ) {
+    await authority.assertWorkspace('manage')
+    const existing = await connectionInWorkspace(db, authority.workspaceId, id)
+    assertRevision(existing, revision)
+    assertSupportedConnection(existing)
+    const repair = await postgresConnectionRepair(db, id)
+    if (repair?.state === 'review-required') {
+      throw restoreReviewRequired()
+    }
+
+    return { existing, repair }
+  }
+
+  async function discoverOAuth(
+    authority: PostgresWorkspaceAuthority,
+    settings: ConnectionSettings,
+    edit?: Pick<Saved, 'id' | 'revision'>,
+  ) {
+    if (settings.adapter !== 'remote-mcp' || settings.credential.type !== 'oauth') {
+      return null
+    }
+
+    const check = async () => {
+      if (edit) {
+        return storage.transaction((db) => editableConnection(db, authority, edit))
+      }
+      await authority.assertWorkspace('manage')
+    }
+    const current = await check()
+    if (current) {
+      const { existing, repair } = current
+      if (
+        existing.adapter !== 'remote-mcp' ||
+        (existing.oauthBinding && existing.oauthBinding.appId !== customMcpAppId)
+      ) {
+        return null
+      }
+      if (
+        existing.oauthBinding &&
+        existing.endpoint === settings.endpoint &&
+        existing.protocolVersion === settings.protocolVersion &&
+        (existing.encryptedCredential || repair?.state === 'consent-required')
+      ) {
+        return null
+      }
+      if (repair && repair.state !== 'repaired') {
+        throw restoreReviewRequired()
+      }
+    }
+
+    const { signal, finish } = beginProbe()
+    try {
+      return await discoverCustomMcpOAuth(authority.workspaceId, settings, signal, (start) => {
+        return dispatchUnderConsumerAuthority(
+          coordinator,
+          async () => {
+            await check()
+          },
+          start,
+        )
+      })
+    } finally {
+      finish()
+    }
+  }
+
   async function configure(
     db: NodePgDatabase,
     authority: PostgresWorkspaceAuthority,
-    input: unknown,
+    settings: ConnectionSettings,
     existing?: Saved,
-    bundled?: { document?: string | undefined; oauth?: Saved['oauthBinding'] },
+    prepared?: { document?: string | undefined; oauth?: Saved['oauthBinding'] },
   ) {
-    if (existing) {
-      assertSupportedConnection(existing)
-    }
-
-    const parsed = connectionSettingsSchema.safeParse(input)
-    if (!parsed.success) {
-      throw inputInvalid()
-    }
     const { adapter, credential, endpoint, securityScheme, securitySelections, protocolVersion } =
-      parsed.data
+      settings
     const oauth = credential.type === 'oauth'
     if (
       (!['none', 'bearer', 'header'].includes(credential.type) && !oauth) ||
-      (oauth && !bundled?.oauth && existing?.credentialType !== 'oauth') ||
       (adapter !== 'remote-mcp' && adapter !== 'openapi') ||
-      (adapter === 'openapi' && !bundled?.document && existing?.adapter !== 'openapi') ||
+      (adapter === 'openapi' && !prepared?.document && existing?.adapter !== 'openapi') ||
       (existing &&
-        (existing.adapter === 'openapi' || existing.credentialType === 'oauth') &&
+        (existing.adapter === 'openapi' ||
+          (existing.oauthBinding && existing.oauthBinding.appId !== customMcpAppId)) &&
         (adapter !== existing.adapter ||
           endpoint !== existing.endpoint ||
           protocolVersion !== existing.protocolVersion ||
@@ -177,7 +241,7 @@ export function createPostgresConnections(
       throw new OperationError('WORKSPACE_UNAVAILABLE', 'Workspace not found.')
     }
     const { saved, targetChanged } = configureConnection(
-      input,
+      settings,
       secrets,
       (name) => {
         return existing?.name === name
@@ -231,13 +295,15 @@ export function createPostgresConnections(
     if (credential.type === 'none') {
       saved.workspaceCredentialPaused = false
     }
-    if (bundled?.document !== undefined) {
-      saved.openapiDocument = bundled.document
+    if (prepared?.document !== undefined) {
+      saved.openapiDocument = prepared.document
     }
-    return {
-      saved: { ...saved, oauthBinding: bundled?.oauth ?? existing?.oauthBinding ?? null },
-      targetChanged,
+    saved.oauthBinding = prepared?.oauth ?? saved.oauthBinding
+    if (oauth !== !!saved.oauthBinding) {
+      throw storageCapabilityUnavailable()
     }
+
+    return { saved, targetChanged }
   }
 
   function assertRevision(saved: Saved, revision: number) {
@@ -406,11 +472,18 @@ export function createPostgresConnections(
         })
       })
     },
-    create(authority: PostgresWorkspaceAuthority, input: unknown) {
+    async create(authority: PostgresWorkspaceAuthority, input: unknown) {
+      const parsed = connectionSettingsSchema.safeParse(input)
+      if (!parsed.success) {
+        throw inputInvalid()
+      }
+      const settings = parsed.data
+      const oauth = await discoverOAuth(authority, settings)
+
       return coordinator.run(() =>
         storage.transaction(async (db) => {
           await authority.assertWorkspace('manage')
-          const { saved } = await configure(db, authority, input)
+          const { saved } = await configure(db, authority, settings, undefined, { oauth })
           await db.insert(connection).values(saved)
 
           return summary(db, saved)
@@ -517,16 +590,11 @@ export function createPostgresConnections(
         throw inputInvalid()
       }
       const { id, revision, ...settings } = parsed.data
+      const oauth = await discoverOAuth(authority, settings, { id, revision })
 
       const edit = await coordinator.run(() => {
         return storage.transaction(async (db) => {
-          await authority.assertWorkspace('manage')
-          const existing = await connectionInWorkspace(db, authority.workspaceId, id)
-          assertRevision(existing, revision)
-          const repair = await postgresConnectionRepair(db, id)
-          if (repair?.state === 'review-required') {
-            throw restoreReviewRequired()
-          }
+          const { existing, repair } = await editableConnection(db, authority, { id, revision })
           const restoring = repair?.state === 'test-required'
           const paused = await connectionPaused(db, existing)
           const { credential } = settings
@@ -539,14 +607,16 @@ export function createPostgresConnections(
             throw workspaceConnectionPaused()
           }
 
-          const { saved, targetChanged } = await configure(db, authority, settings, existing)
+          const { saved, targetChanged } = await configure(db, authority, settings, existing, {
+            oauth,
+          })
           const credentialTargetChanged =
             saved.endpoint !== existing.endpoint ||
             saved.network !== existing.network ||
             saved.protocolVersion !== existing.protocolVersion ||
             saved.credentialType !== existing.credentialType ||
             saved.headerName !== existing.headerName
-          if (restoring && credentialTargetChanged) {
+          if ((restoring || repair?.state === 'consent-required') && credentialTargetChanged) {
             throw restoreReviewRequired()
           }
           if (paused && replacementSecret !== undefined && saved.adapter === 'openapi') {

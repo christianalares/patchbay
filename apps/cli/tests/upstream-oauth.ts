@@ -26,6 +26,7 @@ export async function upstreamOAuthFixture(sameOriginResource = false, publicOri
     tokenMode: 'normal',
     registrationMode: 'normal',
     metadataMode: 'normal',
+    challenge: '',
     expiresIn: 3600,
     scope: 'read',
     iss: true,
@@ -65,6 +66,12 @@ export async function upstreamOAuthFixture(sameOriginResource = false, publicOri
     })
     response.setHeader('Content-Type', 'application/json')
     if (sameOriginResource && url.pathname === '/mcp') {
+      if (controls.challenge && !request.headers.authorization) {
+        response.writeHead(401, { 'WWW-Authenticate': controls.challenge })
+        response.end('Authentication required')
+
+        return
+      }
       const upstream = await fetch(resourceEndpoint, {
         method: request.method ?? 'POST',
         headers: {
@@ -103,7 +110,9 @@ export async function upstreamOAuthFixture(sameOriginResource = false, publicOri
             ? {}
             : { registration_endpoint: `${origin}/register` }),
           response_types_supported: ['code'],
-          grant_types_supported: ['authorization_code', 'refresh_token'],
+          grant_types_supported: controls.omitInitialRefresh
+            ? ['authorization_code']
+            : ['authorization_code', 'refresh_token'],
           code_challenge_methods_supported: ['S256'],
           token_endpoint_auth_methods_supported: [
             'none',
@@ -113,12 +122,17 @@ export async function upstreamOAuthFixture(sameOriginResource = false, publicOri
           authorization_response_iss_parameter_supported: controls.iss,
         }),
       )
-    } else if (url.pathname === '/resource-metadata') {
+    } else if (url.pathname === '/resource-metadata' && controls.metadataMode === 'root') {
+      response.writeHead(404, { 'Content-Type': 'text/html' })
+      response.end('<h1>Not found</h1>')
+    } else if (
+      ['/resource-metadata', '/root-resource', '/challenged-resource'].includes(url.pathname)
+    ) {
       response.end(
         JSON.stringify({
           resource: controls.resource || resource.endpoint,
           authorization_servers: [origin],
-          scopes_supported: ['read'],
+          scopes_supported: controls.omitScope ? undefined : ['read'],
         }),
       )
     } else if (url.pathname === controls.authorizationPath) {
