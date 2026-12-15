@@ -2,7 +2,7 @@ import { useState } from 'react'
 import Markdown, { defaultUrlTransform } from 'react-markdown'
 import { type Guide, guides } from './guides'
 
-const repository = 'https://github.com/christianalares/patchbay/blob/main/'
+const repository = `https://github.com/christianalares/patchbay/blob/${import.meta.env.DOCS_SOURCE_REF}/`
 
 function guideLink(href: string, guide: Guide) {
   if (href.startsWith('#')) {
