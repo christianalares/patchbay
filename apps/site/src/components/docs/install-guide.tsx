@@ -2,7 +2,9 @@ import { useState } from 'react'
 import Markdown, { defaultUrlTransform } from 'react-markdown'
 import { type Guide, guides } from './guides'
 
-const repository = `https://github.com/christianalares/patchbay/blob/${import.meta.env.DOCS_SOURCE_REF}/`
+const sourceRef = import.meta.env.DOCS_SOURCE_REF
+const repository = `https://github.com/christianalares/patchbay/blob/${sourceRef}/`
+const clone = 'git clone https://github.com/christianalares/patchbay.git patchbay &&'
 
 function guideLink(href: string, guide: Guide) {
   if (href.startsWith('#')) {
@@ -27,7 +29,12 @@ function headingId(heading: string) {
 export function InstallGuide({ guide }: { guide: Guide }) {
   const [copyStatus, setCopyStatus] = useState('')
   const markdownUrl = `${repository}${guide.source}`
-  const prompt = `Help me self-host Patchbay using ${markdownUrl} and its linked Docker guide.
+  const body = guide.markdown.slice(guide.markdown.indexOf('\n') + 1)
+  const markdown =
+    sourceRef === 'main'
+      ? body
+      : body.replace(clone, `${clone}\n  git -C patchbay checkout --detach ${sourceRef} &&`)
+  const prompt = `Help me self-host Patchbay using ${markdownUrl} and its guided installer.
 
 Check my platform, Docker Compose and which MCP Client I plan to use. Check where that Client runs and whether it can reach the server. Use the existing Compose setup and keep access private unless I approve public access. Preserve any existing secrets, settings and volumes.
 
@@ -50,20 +57,6 @@ Show me the exact GitHub callback and let me complete secret entry, setup code g
   return (
     <article className="docs-guide">
       <h1>{guide.title}</h1>
-      <p className="docs-lead">{guide.description}</p>
-      <div className="docs-guide-actions">
-        <details>
-          <summary>Set up with an agent</summary>
-          <pre className="docs-prompt">{prompt}</pre>
-          <button type="button" onClick={copyPrompt}>
-            Copy setup prompt
-          </button>
-          <span className="docs-copy-status" role="status">
-            {copyStatus}
-          </span>
-        </details>
-        <a href={markdownUrl}>View Markdown</a>
-      </div>
       <Markdown
         skipHtml
         urlTransform={(href) => guideLink(href, guide)}
@@ -77,8 +70,21 @@ Show me the exact GitHub callback and let me complete secret entry, setup code g
           },
         }}
       >
-        {guide.markdown.slice(guide.markdown.indexOf('\n') + 1)}
+        {markdown}
       </Markdown>
+      <div className="docs-guide-actions">
+        <details>
+          <summary>Set up with an agent</summary>
+          <pre className="docs-prompt">{prompt}</pre>
+          <button type="button" onClick={copyPrompt}>
+            Copy setup prompt
+          </button>
+          <span className="docs-copy-status" role="status">
+            {copyStatus}
+          </span>
+        </details>
+        <a href={markdownUrl}>View Markdown</a>
+      </div>
     </article>
   )
 }

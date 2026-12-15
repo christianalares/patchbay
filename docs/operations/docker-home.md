@@ -1,12 +1,28 @@
 # Home server setup
 
-Run Patchbay on a Linux home server or a NAS that supports Docker Compose. Use this guide if the browser and MCP Clients you want to use can reach your private network. Tailscale Serve gives devices on your tailnet HTTPS access without opening ports on your router.
+Run Patchbay privately on a home server or NAS with [Docker Compose](https://docs.docker.com/compose/install/), Git and OpenSSL. Pick an HTTPS option for the devices where your browser and MCP Client run.
 
-## Set up private HTTPS
+## Choose how to connect
 
-Install [Tailscale](https://tailscale.com/download) on the Docker host and on the devices that need access. Enable [HTTPS for Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve) and allow those devices in your tailnet policy. On the Docker host, check existing mappings with `tailscale serve status`.
+- **Your existing HTTPS proxy.** Route the dashboard to `127.0.0.1:7331` and MCP to `127.0.0.1:4000`. Keep the two HTTPS addresses handy. [Proxy requirements](docker.md#proxy-requirements)
+- **Tailscale.** Use [Tailscale Serve](#optional-tailscale) to get two private HTTPS addresses without opening router ports.
 
-If ports 443 and 8443 are available on the tailnet hostname, run these commands on the Docker host. Preserve any existing Serve mappings. Use different free HTTPS ports if needed.
+## Run setup
+
+Paste this into an interactive terminal on the Docker host. The installer asks for your two HTTPS addresses, gives you the exact GitHub OAuth callback to register, and starts Patchbay and PostgreSQL. It prints a private setup code and the dashboard URL.
+
+```sh
+git clone https://github.com/christianalares/patchbay.git patchbay &&
+  bash patchbay/scripts/self-host.sh home
+```
+
+Open the printed `/setup` URL, enter the code and sign in with GitHub to claim the installation. Then [connect your first Client](docker.md#connect-your-first-client). To resume an interrupted setup from the checkout, run `bash scripts/self-host.sh home`.
+
+For future releases, [upgrade Patchbay](docker.md#upgrade-patchbay) from the same checkout.
+
+## Optional Tailscale
+
+Install [Tailscale](https://tailscale.com/download) on the Docker host and the devices that need access. Enable [HTTPS for Serve](https://tailscale.com/docs/features/tailscale-serve). Check existing mappings with `tailscale serve status` and use HTTPS ports 443 and 8443 if both are free.
 
 ```sh
 tailscale serve --bg --https=443 http://127.0.0.1:7331
@@ -14,19 +30,4 @@ tailscale serve --bg --https=8443 http://127.0.0.1:4000
 tailscale serve status
 ```
 
-Use the exact HTTPS origins reported by Serve in the [Docker install guide](docker.md#build-and-configure-compose). For a machine named `home.example.ts.net`, the configuration would look like this.
-
-```dotenv
-PATCHBAY_ORIGIN=https://home.example.ts.net
-PATCHBAY_MCP_ORIGIN=https://home.example.ts.net:8443
-```
-
-In this example, the GitHub OAuth callback is `https://home.example.ts.net/api/auth/callback/github`, and the URL for Clients is `https://home.example.ts.net:8443/mcp`. Use the callback and MCP URL for your actual machine. If you already have HTTPS on your home network, apply the [proxy requirements](docker.md#proxy-requirements) with your own hostnames or ports.
-
-## Install and test from a second device
-
-Follow the [Docker install guide](docker.md) to start and claim Patchbay. Open the dashboard from a second device on your tailnet and follow [Connect your first Client](docker.md#connect-your-first-client) from a Client that runs on a device with access to the tailnet. This checks both dashboard sign-in and the Client's path to `/mcp`.
-
-If the MCP connection originates from a service's cloud, that service needs its own route to your server. Claude's remote custom connectors connect from [Anthropic's cloud](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp). For cloud-origin Clients, use the [public HTTPS setup](docker-vps.md) or a private connection method supported by that Client, such as [Secure MCP Tunnel for supported OpenAI products](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt).
-
-Keep a private copy of your application secret and follow the [backup and restore guide](docker.md#back-up-and-restore) before upgrading.
+Enter the two HTTPS addresses printed by Serve in the installer. The dashboard usually has no port in its URL, and the MCP address ends in `:8443`. Use both URLs from a device on your tailnet. For a Client that connects from an outside cloud service, see the [VPS setup](docker-vps.md).

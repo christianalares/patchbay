@@ -6,10 +6,10 @@ self-hosted installations use PostgreSQL.
 
 ## Self-host Patchbay
 
-Start with the [Docker install guide](docs/operations/docker.md). Choose
-[private access on a home server](docs/operations/docker-home.md) or
+Choose [private access on a home server](docs/operations/docker-home.md) or
 [public HTTPS on a VPS](docs/operations/docker-vps.md). Both guides use the same
-Compose setup and lead to your first MCP tool call.
+guided Docker installer. See the [Docker reference](docs/operations/docker.md)
+for manual setup and recovery.
 
 ## Run from source for development
 

@@ -2,6 +2,8 @@
 
 Run the Patchbay dashboard, MCP endpoint and PostgreSQL on your own machine. Docker Compose keeps the database private and publishes two loopback ports for your HTTPS proxy.
 
+For guided setup, start with the [home server guide](docker-home.md) or the [VPS guide](docker-vps.md). Use this reference to configure Docker manually or to operate an existing installation.
+
 ## Before you start
 
 - Install [Docker with Compose](https://docs.docker.com/compose/install/), Git and OpenSSL on a machine that can run Linux containers on amd64 or arm64.
@@ -57,6 +59,8 @@ Open `/setup` on your dashboard origin. Enter the private setup code printed in 
 
 If the code expires before you claim the installation, stop only Patchbay with `docker compose stop patchbay`, leave PostgreSQL running, then repeat the last two commands to issue a fresh code and start Patchbay.
 
+For a guided VPS install with bundled Caddy, run `docker compose up --detach --no-build --wait` without selecting a service. This starts the proxy as well as Patchbay.
+
 ## Connect your first Client
 
 1. In the dashboard, select **Add Connection** and configure an app or a remote MCP server. Choose a Connection with a read-only tool you can use to test the setup.
@@ -90,7 +94,17 @@ docker compose up --detach --no-build --force-recreate --wait
 
 Both commands retain the matched volumes. `docker compose down` retains the volumes. **`docker compose down --volumes` removes both volumes and destroys the installation.** Use the same project and volumes on every restart. Keep `.env` and Docker access private. The bundled database password applies when the database volume is empty. To rotate it on an existing cluster, change the database role password while Patchbay is stopped, update `.env`, and recreate Patchbay.
 
-To upgrade, take a [stopped backup](#back-up-and-restore), select the desired source revision, rebuild with `docker compose build patchbay` and start it with `docker compose up --detach --no-build --wait`. Patchbay runs migrations forward on startup. PostgreSQL major-version upgrades require their own procedure.
+## Upgrade Patchbay
+
+With your installation running, open a terminal in its checkout and run this command when you want an update.
+
+```sh
+bash scripts/self-host.sh upgrade
+```
+
+The updater fetches the latest revision on `main` and builds it while Patchbay is running. It asks for a backup passphrase, briefly stops Patchbay to export an encrypted backup into `.patchbay-backups/`, then starts the new version with the existing PostgreSQL database and secrets. Keep the backup and passphrase separately. Preview installs can select the staging branch with `bash scripts/self-host.sh upgrade staging`.
+
+For a manual upgrade or an older checkout, take a [stopped backup](#back-up-and-restore), select the desired source revision, rebuild with `docker compose build patchbay` and start it with `docker compose up --detach --no-build --wait`. Patchbay applies forward migrations at startup. Use the backup and recovery procedure if an update fails after migrations. PostgreSQL major-version upgrades require their own procedure.
 
 ## Back up and restore
 

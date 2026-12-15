@@ -6,10 +6,10 @@ import { favicon } from '../brand'
 export const guides = {
   docker: {
     title: 'Install Patchbay with Docker',
-    label: 'Docker install',
+    label: 'Docker reference',
     path: '/docs/self-host',
     source: 'docs/operations/docker.md',
-    description: 'Build Patchbay, claim your installation and connect your first MCP Client.',
+    description: 'Manual Docker setup, upgrades, troubleshooting and recovery.',
     markdown: dockerMarkdown,
   },
   home: {
@@ -17,7 +17,7 @@ export const guides = {
     label: 'Home server or NAS',
     path: '/docs/home-server',
     source: 'docs/operations/docker-home.md',
-    description: 'Use Docker Compose with private HTTPS on your home server or NAS.',
+    description: 'Private access with your own HTTPS proxy or Tailscale.',
     markdown: homeMarkdown,
   },
   vps: {
@@ -25,7 +25,7 @@ export const guides = {
     label: 'VPS or cloud server',
     path: '/docs/vps',
     source: 'docs/operations/docker-vps.md',
-    description: 'Run Patchbay with your own domain and public HTTPS for remote Clients.',
+    description: 'Use your own domain with automatic HTTPS for remote Clients.',
     markdown: vpsMarkdown,
   },
 } as const
