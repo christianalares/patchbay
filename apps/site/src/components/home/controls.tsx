@@ -101,21 +101,3 @@ export function useDemo() {
 
   return { screen, run, replay, ready }
 }
-
-export function ReplayIcon() {
-  return (
-    <svg
-      width="16"
-      height="16"
-      viewBox="0 0 20 20"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.7"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M3 9a7 7 0 1 1 1 5 M3 3v6h6" />
-    </svg>
-  )
-}

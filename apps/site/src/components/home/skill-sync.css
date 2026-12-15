@@ -149,28 +149,6 @@
   background: repeating-linear-gradient(#73696399 0 1px, transparent 1px 4px);
 }
 
-.pb-sync button {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 12px;
-  margin-top: 12px;
-  font-weight: 460;
-  font-size: 14px;
-  color: var(--muted);
-}
-
-.pb-sync button:hover {
-  color: var(--ink);
-}
-
-@media (scripting: none) {
-  .pb-session .pb-replay,
-  .pb-sync button {
-    display: none;
-  }
-}
-
 @media (prefers-reduced-motion: no-preference) {
   .pb-library[data-running="true"] [data-depth="0"] .pb-stamp {
     animation: pb-seal 360ms 615ms cubic-bezier(0.6, 0, 0.28, 1) backwards;

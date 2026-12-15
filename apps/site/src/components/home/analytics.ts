@@ -32,7 +32,12 @@ function activated(event: MouseEvent) {
   }
 
   if (event.type === 'click') {
-    track(name, { ...(task && { task }), ...(client && { client }), ...(skill && { skill }) })
+    track(name, {
+      ...(task && { task }),
+      ...(client && { client }),
+      ...(skill && { skill }),
+      ...((task || skill) && { replay: control.getAttribute('aria-pressed') === 'true' }),
+    })
   }
 }
 
