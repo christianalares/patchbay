@@ -164,6 +164,12 @@ async function browseWorkspaceLibrary(installation: Installation, page: Page, po
     await navigation.getByRole('link', { name: 'Connections' }).click()
     await page.getByRole('link', { name: 'Add Connection' }).click()
     await expect(page.getByRole('link', { name: 'GitHub', exact: true })).toBeVisible()
+    const appSearch = page.getByRole('searchbox', { name: 'Search apps' })
+    await appSearch.fill('Integration review pending')
+    await expect(page.getByText('No apps match your search.')).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Add MCP server' })).toBeVisible()
+    await page.getByRole('button', { name: 'Clear filters' }).click()
+    await expect(page.getByRole('link', { name: 'GitHub', exact: true })).toBeVisible()
     await page.screenshot({
       path: test.info().outputPath('app-library-desktop.png'),
       animations: 'disabled',
