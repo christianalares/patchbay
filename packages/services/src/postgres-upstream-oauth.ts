@@ -22,6 +22,7 @@ import {
   type createConsumerCoordinator,
   dispatchUnderConsumerAuthority,
 } from './consumer-coordinator.js'
+import { customMcpAppId } from './custom-mcp-oauth.js'
 import { isSlackWebApiOAuth, postgresUpstreamOAuthCallback } from './oauth-guidance.js'
 import { type PostgresWorkspaceAuthority, requireWorkspaceAccess } from './postgres-auth.js'
 import {
@@ -178,6 +179,16 @@ export function createPostgresUpstreamOAuth(
 
         return {
           revision: saved.revision,
+          ...(setup.appId === customMcpAppId && {
+            discovery: {
+              issuer: setup.issuer,
+              resource: setup.resource,
+              authorizationEndpoint: setup.authorizationEndpoint,
+              registrationEndpoint: setup.registrationEndpoint,
+              tokenEndpoint: setup.tokenEndpoint,
+              scopes: setup.scopes,
+            },
+          }),
           hasGrant: grant !== null,
           connected:
             !!grant &&

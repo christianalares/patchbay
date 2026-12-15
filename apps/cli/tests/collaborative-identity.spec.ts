@@ -217,7 +217,7 @@ async function browseWorkspaceLibrary(installation: Installation, page: Page, po
     if (postgres) {
       const authentication = page.getByRole('radiogroup', { name: 'Authentication' })
       const options = authentication.getByRole('radio')
-      await expect(options).toHaveCount(3)
+      await expect(options).toHaveCount(4)
       const rows = await options.evaluateAll((radios) =>
         radios.map((radio) => radio.getBoundingClientRect().top),
       )

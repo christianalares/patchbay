@@ -1,5 +1,5 @@
 import { connectionCredentialTypeSchema } from '@patchbay/contracts'
-import { useForm } from '@tanstack/react-form'
+import { useForm, useStore } from '@tanstack/react-form'
 import { ClientOnly } from '@tanstack/react-router'
 import { cn } from 'cn'
 import { inputValidators } from '../../server-fns'
@@ -50,6 +50,9 @@ export function ConnectionForm({
     },
   })
 
+  const remoteMcp = useStore(form.store, (state) => state.values.adapter === 'remote-mcp')
+  const offerOAuth = allowProviderOAuth && remoteMcp
+
   return (
     <ClientOnly fallback={<p>Loading Connection form…</p>}>
       <form
@@ -73,6 +76,12 @@ export function ConnectionForm({
                       value={field.state.value ?? 'remote-mcp'}
                       onValueChange={(value) => {
                         if (value) {
+                          if (
+                            value !== 'remote-mcp' &&
+                            form.getFieldValue('credentialType') === 'oauth'
+                          ) {
+                            form.setFieldValue('credentialType', 'none')
+                          }
                           field.handleChange(value)
                         }
                       }}
@@ -278,7 +287,7 @@ export function ConnectionForm({
                         aria-describedby={`${id}-credential-error`}
                         className={cn(
                           'grid gap-3',
-                          allowProviderOAuth ? 'sm:grid-cols-2' : 'sm:grid-cols-3',
+                          offerOAuth ? 'sm:grid-cols-2 lg:grid-cols-4' : 'sm:grid-cols-3',
                         )}
                       >
                         {(
@@ -286,10 +295,10 @@ export function ConnectionForm({
                             ['none', 'No authentication'],
                             ['bearer', simple ? 'Bearer token' : 'Opaque Bearer'],
                             ['header', simple ? 'HTTP header' : 'Header API key'],
-                            ['oauth', simple ? 'Sign in with OAuth' : 'Upstream OAuth'],
+                            ['oauth', 'Sign in with OAuth'],
                           ] as const
                         )
-                          .filter(([value]) => value !== 'oauth' || allowProviderOAuth)
+                          .filter(([value]) => value !== 'oauth' || offerOAuth)
                           .map(([value, label]) => {
                             return (
                               <RadioChoiceCard
@@ -301,6 +310,15 @@ export function ConnectionForm({
                             )
                           })}
                       </RadioGroup>
+                      {offerOAuth && field.state.value === 'oauth' && (
+                        <FieldDescription>
+                          {defaults.credentialType === 'oauth'
+                            ? 'Changing the endpoint or protocol requires a new sign-in. Manage your account in Authentication.'
+                            : defaults.credentialType === 'none'
+                              ? 'Save to review the provider and sign in. The server must support dynamic client registration.'
+                              : 'Saving replaces the current credential. Review the provider and sign in to restore access.'}
+                        </FieldDescription>
+                      )}
                       <FieldError id={`${id}-credential-error`} errors={field.state.meta.errors} />
                     </Field>
                   )
@@ -312,7 +330,7 @@ export function ConnectionForm({
                 }}
               >
                 {(credentialType) => {
-                  return credentialType !== 'none' && (!simple || credentialType !== 'oauth') ? (
+                  return credentialType !== 'none' && credentialType !== 'oauth' ? (
                     <>
                       <form.Field name="headerName">
                         {(field) => {
