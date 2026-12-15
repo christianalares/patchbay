@@ -74,17 +74,24 @@ export function ConnectionEditor({
     return <p role="alert">{error.message}</p>
   }
 
+  function afterSave(saved: Pick<QueryOutput['connections']['inspect'], 'id' | 'credential'>) {
+    return navigate(
+      saved.credential.type === 'oauth' && !saved.credential.configured
+        ? routes.authentication(saved.id)
+        : routes.details(saved.id),
+    )
+  }
+
   function save(input: typeof inputValidators.connections.form._input) {
     const settings = inputValidators.connections.form.parse(input)
+
     if (connection) {
       editConnectionMutation.mutate(
         { ...settings, id: connection.id, revision: connection.revision },
-        { onSuccess: () => navigate(routes.details(connection.id)) },
+        { onSuccess: afterSave },
       )
     } else {
-      createConnectionMutation.mutate(settings, {
-        onSuccess: (created) => navigate(routes.details(created.id)),
-      })
+      createConnectionMutation.mutate(settings, { onSuccess: afterSave })
     }
   }
 
@@ -111,7 +118,7 @@ export function ConnectionEditor({
               : connection?.adapter === 'slack-browser'
                 ? 'Rename this Slack Connection. Use Authentication to reconnect its workspace and user.'
                 : simple
-                  ? 'Enter the server URL. Add an authentication header or token if your server requires one.'
+                  ? 'Enter the server URL and choose how to authenticate.'
                   : scope
                     ? "Edit this Connection's saved name, endpoint and credential settings."
                     : 'Save a named MCP endpoint or OpenAPI service base URL. Import an OpenAPI description after saving.'}
@@ -132,7 +139,7 @@ export function ConnectionEditor({
           defaults={defaults}
           simple={simple}
           allowInternal={!scope}
-          allowProviderOAuth={providerIntegrations}
+          allowProviderOAuth={providerIntegrations && !preset && !connection?.bundledProviderId}
           allowTeamCredential={shared}
           pending={pending}
           error={error?.message}

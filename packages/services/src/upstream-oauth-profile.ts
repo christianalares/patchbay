@@ -1,5 +1,8 @@
 import { isIPv4 } from 'node:net'
-import type { AddClientAuthentication } from '@modelcontextprotocol/client'
+import type {
+  AddClientAuthentication,
+  AuthorizationServerMetadata,
+} from '@modelcontextprotocol/client'
 import {
   type ConnectionSettings,
   supportsOAuthSetupValues,
@@ -23,10 +26,20 @@ export const metadataSchema = z.looseObject({
   token_endpoint: z.string(),
   registration_endpoint: z.string().optional(),
   response_types_supported: z.array(z.string()),
+  grant_types_supported: z.array(z.string()).optional(),
   code_challenge_methods_supported: z.array(z.string()),
   token_endpoint_auth_methods_supported: z.array(z.string()),
   authorization_response_iss_parameter_supported: z.boolean().optional(),
 })
+
+export function supportsAuthorizationCodeWithPkce(metadata: AuthorizationServerMetadata) {
+  return (
+    metadata.response_types_supported.includes('code') &&
+    metadata.grant_types_supported?.includes('authorization_code') !== false &&
+    metadata.code_challenge_methods_supported?.includes('S256') === true
+  )
+}
+
 export const clientSchema = z.looseObject({
   issuer: z.string(),
   client_id: upstreamOAuthProtocolValueSchema,
@@ -135,7 +148,7 @@ export function endpointSettings(
 export function oauthFetch(
   endpoint: UpstreamOAuthSetup['tokenEndpoint'],
   dev: boolean,
-  profile: 'oauth' | 'metadata',
+  profile: 'oauth' | 'metadata' | 'challenge',
   signal: AbortSignal,
   assertCurrent: () => void,
   handoff?: Parameters<typeof createTargetFetch>[3],

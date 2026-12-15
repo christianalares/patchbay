@@ -110,15 +110,25 @@ root-command and OAuth proxy journeys against temporary PostgreSQL databases.
 
 ## Remote MCP Connections
 
-Choose **Add Connection → MCP server**, select a Workspace, enter the endpoint,
-and choose no credential, a bearer token, or a supported request header. For
-a bundled provider, choose its app in **Add Connection**. Refresh tools to
-inspect observed definitions before granting access.
+Choose **Add Connection → Add MCP server**, select a Workspace, enter the
+endpoint, and choose no authentication, a bearer token, an HTTP header, or
+**Sign in with OAuth**. For a bundled provider, choose its app in **Add Connection**.
+Refresh tools to inspect observed definitions before granting access.
+
+For custom OAuth, select **Save Connection** and review the addresses and
+permissions on **Authentication**. **Sign in with provider** registers Patchbay
+automatically. After sign-in, choose **Confirm Connection**. The server must
+publish OAuth metadata for the exact public HTTPS endpoint and support dynamic
+registration of public clients with S256 PKCE.
+
+To switch an existing MCP Connection, choose **Settings → Sign in with OAuth**.
+Saving replaces the old credential. Sign in and confirm the Connection to
+restore access. Changing the endpoint or protocol requires fresh authorization.
 
 ### Prepare authentication
 
 Select the Connection's **Authentication** page to replace a static credential
-or reconnect a bundled OAuth provider. Shared Workspace Owners and Admins
+or reconnect an OAuth provider. Shared Workspace Owners and Admins
 manage member grants. Each Client Authorization has its own Connection Grants
 and follows current Workspace membership and Connection availability. Authorize,
 edit, and revoke Clients from **Clients**.

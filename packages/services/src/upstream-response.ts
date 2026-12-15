@@ -7,15 +7,38 @@ export type DiscoveryBudget = {
   decodedBytes: number
 }
 
+export type UpstreamResponseProfile = 'openapi' | 'oauth' | 'metadata' | 'challenge'
+
 export function readUpstreamResponse(
   incoming: IncomingMessage,
   budget: DiscoveryBudget,
-  profile?: 'openapi' | 'oauth' | 'metadata',
+  profile?: UpstreamResponseProfile,
 ) {
   return new Promise<Response>((resolve, reject) => {
     const status = incoming.statusCode ?? 500
 
-    if (status >= 300 && (status < 400 || (profile !== 'oauth' && profile !== 'metadata'))) {
+    // Discovery uses only the challenge header or a failed metadata lookup's status.
+    // Avoid parsing arbitrary error pages or waiting for an open event stream.
+    if (
+      (profile === 'challenge' && (status < 300 || status >= 400)) ||
+      (profile === 'metadata' && status >= 400)
+    ) {
+      const challenge = incoming.headers['www-authenticate']
+      incoming.destroy()
+      resolve(
+        new Response(null, {
+          status,
+          headers:
+            profile === 'challenge' && status === 401 && challenge
+              ? { 'www-authenticate': challenge }
+              : {},
+        }),
+      )
+
+      return
+    }
+
+    if (status >= 300 && (status < 400 || profile !== 'oauth')) {
       incoming.destroy()
       if (status < 400) {
         reject(

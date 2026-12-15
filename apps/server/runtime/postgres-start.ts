@@ -64,7 +64,7 @@ export async function startPostgres(config: Awaited<ReturnType<typeof readConfig
         }),
         installationStatus,
         operatorRecoveryAvailable: false,
-        providerIntegrations: false,
+        providerIntegrations: true,
         workspaceCapabilities: { administration: false, toolClassification: false },
         consumerOrigin: config.origin,
       },

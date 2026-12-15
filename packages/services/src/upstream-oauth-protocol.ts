@@ -1,17 +1,20 @@
 import { registerClient } from '@modelcontextprotocol/client'
 import type { UpstreamOAuthSetup } from '@patchbay/contracts'
+import { isOperationError, OperationError, tryCatch } from '@patchbay/utils'
 import { z } from 'zod'
+import { customMcpAppId } from './custom-mcp-oauth.js'
 import {
   clientSchema,
   mcpOAuthResource,
   metadataSchema,
   oauthFetch,
   oauthInput,
+  supportsAuthorizationCodeWithPkce,
   validateOAuthEndpoints,
 } from './upstream-oauth-profile.js'
 
 export async function prepareUpstreamOAuth(
-  saved: { adapter: string; endpoint: string },
+  saved: { adapter: string; endpoint: string; protocolVersion: string },
   setup: UpstreamOAuthSetup,
   { origin, callback }: { origin: string; callback: string },
   dev: boolean,
@@ -21,21 +24,26 @@ export async function prepareUpstreamOAuth(
 ) {
   const signal = budget()
   await validateOAuthEndpoints(setup, dev, signal)
-  let metadata: z.infer<typeof metadataSchema>
-  if (setup.metadataEndpoint) {
-    const response = await oauthFetch(
-      setup.metadataEndpoint,
-      dev,
-      'metadata',
-      signal,
-      assertCurrent,
-    )(setup.metadataEndpoint.url, { method: 'GET' })
+
+  const headers =
+    saved.adapter === 'remote-mcp' ? { 'MCP-Protocol-Version': saved.protocolVersion } : {}
+
+  async function readMetadata(endpoint: UpstreamOAuthSetup['tokenEndpoint'], signal: AbortSignal) {
+    const fetch = oauthFetch(endpoint, dev, 'metadata', signal, assertCurrent)
+    const response = await fetch(endpoint.url, { method: 'GET', headers })
 
     if (!response.ok) {
       throw oauthInput()
     }
 
     const value: unknown = await response.json()
+
+    return value
+  }
+
+  let metadata: z.infer<typeof metadataSchema>
+  if (setup.metadataEndpoint) {
+    const value = await readMetadata(setup.metadataEndpoint, signal)
     metadata = metadataSchema.parse(value)
   } else if (saved.adapter === 'openapi' && setup.pkceS256) {
     metadata = {
@@ -55,8 +63,10 @@ export async function prepareUpstreamOAuth(
     metadata.issuer !== setup.issuer ||
     metadata.authorization_endpoint !== setup.authorizationEndpoint.url ||
     metadata.token_endpoint !== setup.tokenEndpoint.url ||
-    !metadata.response_types_supported.includes('code') ||
-    !metadata.code_challenge_methods_supported.includes('S256') ||
+    !supportsAuthorizationCodeWithPkce(metadata) ||
+    (setup.appId === customMcpAppId &&
+      setup.issuerResponseParameterSupported &&
+      metadata.authorization_response_iss_parameter_supported !== true) ||
     !metadata.token_endpoint_auth_methods_supported.includes(setup.clientAuthMethod)
   ) {
     throw oauthInput()
@@ -71,19 +81,7 @@ export async function prepareUpstreamOAuth(
       throw oauthInput()
     }
 
-    const response = await oauthFetch(
-      setup.resourceMetadataEndpoint,
-      dev,
-      'metadata',
-      budget(),
-      assertCurrent,
-    )(setup.resourceMetadataEndpoint.url, { method: 'GET' })
-
-    if (!response.ok) {
-      throw oauthInput()
-    }
-
-    const value: unknown = await response.json()
+    const value = await readMetadata(setup.resourceMetadataEndpoint, budget())
     const protectedResource = z
       .object({
         resource: z.string(),
@@ -110,28 +108,46 @@ export async function prepareUpstreamOAuth(
       throw oauthInput()
     }
 
-    const result = await registerClient(setup.issuer, {
-      metadata,
-      clientMetadata: {
-        client_name: 'Patchbay upstream Connection',
-        redirect_uris: [callback],
-        grant_types: ['authorization_code', 'refresh_token'],
-        response_types: ['code'],
-        token_endpoint_auth_method: setup.clientAuthMethod,
-      },
-      scope: setup.scopes.join(' '),
-      fetchFn: oauthFetch(
-        setup.registrationEndpoint,
-        dev,
-        'oauth',
-        budget(),
-        assertCurrent,
-        dispatchRegistration,
-      ),
+    const fetchFn = oauthFetch(
+      setup.registrationEndpoint,
+      dev,
+      'oauth',
+      budget(),
+      assertCurrent,
+      dispatchRegistration,
+    )
+    const [error, result] = await tryCatch(() => {
+      return registerClient(setup.issuer, {
+        metadata,
+        clientMetadata: {
+          client_name: 'Patchbay upstream Connection',
+          redirect_uris: [callback],
+          grant_types:
+            metadata.grant_types_supported?.includes('refresh_token') === false
+              ? ['authorization_code']
+              : ['authorization_code', 'refresh_token'],
+          response_types: ['code'],
+          token_endpoint_auth_method: setup.clientAuthMethod,
+        },
+        ...(setup.scopes.length > 0 && { scope: setup.scopes.join(' ') }),
+        fetchFn,
+      })
     })
 
-    if (result.token_endpoint_auth_method !== setup.clientAuthMethod) {
-      throw oauthInput()
+    if (error && isOperationError(error)) {
+      throw error
+    }
+
+    if (
+      error ||
+      result.token_endpoint_auth_method !== setup.clientAuthMethod ||
+      result.redirect_uris.length !== 1 ||
+      result.redirect_uris[0] !== callback
+    ) {
+      throw new OperationError(
+        'UPSTREAM_OAUTH_INVALID',
+        'The provider could not complete dynamic client registration. Check that it accepts this callback URL or choose another authentication method.',
+      )
     }
 
     client = clientSchema.parse({ ...result, issuer: setup.issuer })
