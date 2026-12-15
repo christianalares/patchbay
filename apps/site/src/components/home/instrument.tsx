@@ -25,7 +25,7 @@ export function Instrument() {
           </p>
           <div className="pb-actions">
             <OpenPatchbay />
-            <a href="#routing" className="pb-try">
+            <a href="#routing" className="pb-try" data-track="try_demo">
               Try the demo <Arrow />
             </a>
           </div>
@@ -55,6 +55,8 @@ export function Instrument() {
                 <button
                   type="button"
                   key={name}
+                  data-track="demo_task"
+                  data-task={name}
                   onClick={() => {
                     select(index)
                     replay()

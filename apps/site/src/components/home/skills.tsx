@@ -103,6 +103,8 @@ export function Skills() {
               <button
                 type="button"
                 key={skill.name}
+                data-track="demo_skill"
+                data-skill={skill.name}
                 onClick={() => show(skill)}
                 aria-pressed={skill === active}
               >

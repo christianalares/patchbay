@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { favicon, PatchbayMark } from '../brand'
 import { Access } from './access'
 import font from './assets/geist-latin.woff2?url'
@@ -121,6 +122,22 @@ function Questions() {
 }
 
 export function Home() {
+  useEffect(() => {
+    if (
+      !import.meta.env.PROD ||
+      !import.meta.env.VITE_OPENPANEL_CLIENT_ID?.trim() ||
+      location.hostname !== 'patchbay.dev' ||
+      navigator.doNotTrack === '1' ||
+      ('globalPrivacyControl' in navigator && navigator.globalPrivacyControl === true)
+    ) {
+      return
+    }
+
+    void import('./openpanel').catch(() => {
+      // Blocking analytics must not interrupt the demo or navigation.
+    })
+  }, [])
+
   return (
     <div className="pb-home" id="top">
       <a className="pb-skip" href="#main">
