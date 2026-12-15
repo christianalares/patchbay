@@ -43,9 +43,11 @@ export async function upstreamOAuthFixture(sameOriginResource = false, publicOri
     largeRotation: false,
     resource: '',
     resourceIssuer: '',
+    issuer: '',
     tokenShape: 'standard',
     authorizationPath: '/authorize',
     tokenEndpoint: '',
+    registrationEndpoint: '',
 
     slackUserId: '',
     slackTeamId: '',
@@ -119,12 +121,13 @@ export async function upstreamOAuthFixture(sameOriginResource = false, publicOri
 
       response.end(
         JSON.stringify({
-          issuer: controls.metadataMode === 'issuer' ? `${origin}/foreign` : origin,
+          issuer:
+            controls.metadataMode === 'issuer' ? `${origin}/foreign` : controls.issuer || origin,
           authorization_endpoint: `${origin}${controls.authorizationPath}`,
           token_endpoint: controls.tokenEndpoint || `${origin}/token`,
           ...(controls.registrationMode === 'unsupported'
             ? {}
-            : { registration_endpoint: `${origin}/register` }),
+            : { registration_endpoint: controls.registrationEndpoint || `${origin}/register` }),
           response_types_supported: ['code'],
           grant_types_supported: controls.supportsRefresh
             ? ['authorization_code', 'refresh_token']

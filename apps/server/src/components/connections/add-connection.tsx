@@ -17,6 +17,10 @@ import {
 const pageSize = 24
 const bundledAppDetails = new Map<string, { category: string; description: string }>([
   [
+    'airtable',
+    { category: 'Productivity', description: 'Browse Airtable bases, table schemas, and records.' },
+  ],
+  [
     'calendar',
     { category: 'Productivity', description: 'Browse your Google calendars and read events.' },
   ],
@@ -53,6 +57,10 @@ const bundledAppDetails = new Map<string, { category: string; description: strin
     },
   ],
   [
+    'posthog',
+    { category: 'Analytics', description: 'Query PostHog product analytics and project data.' },
+  ],
+  [
     'railway',
     { category: 'Developer tools', description: 'Connect to your Railway projects and services.' },
   ],
@@ -61,6 +69,13 @@ const bundledAppDetails = new Map<string, { category: string; description: strin
     {
       category: 'Communication',
       description: 'Read channels, direct messages, and threads in Slack.',
+    },
+  ],
+  [
+    'stripe',
+    {
+      category: 'Finance',
+      description: 'Connect to Stripe for payments, invoices, and customers.',
     },
   ],
   [

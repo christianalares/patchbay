@@ -10,6 +10,7 @@ const triggerOrigin = process.env.PATCHBAY_TEST_TRIGGER_ORIGIN
 const googleOrigin = process.env.PATCHBAY_TEST_GOOGLE_ORIGIN
 const calendarHost = 'calendarmcp.googleapis.com'
 const gmailOrigin = process.env.PATCHBAY_TEST_GMAIL_ORIGIN
+const airtableOrigin = process.env.PATCHBAY_TEST_AIRTABLE_ORIGIN
 const slackOrigin = process.env.PATCHBAY_TEST_SLACK_ORIGIN
 const fixtures = new Map([
   [
@@ -23,6 +24,20 @@ const fixtures = new Map([
   ],
   [`https://${calendarHost}/mcp/v1self`, googleOrigin && new URL('/mcp', googleOrigin)],
   ['https://slack.com/api/oauth.v2.user.access', slackOrigin && new URL('/token', slackOrigin)],
+  [
+    'https://mcp.airtable.com/.well-known/oauth-protected-resource/mcp',
+    airtableOrigin && new URL('/resource-metadata', airtableOrigin),
+  ],
+  [
+    'https://airtable.com/.well-known/oauth-authorization-server/oauth2/v1',
+    airtableOrigin && new URL('/metadata', airtableOrigin),
+  ],
+  ['https://airtable.com/oauth2/v1/token', airtableOrigin && new URL('/token', airtableOrigin)],
+  [
+    'https://airtable.com/oauth2/v1/register',
+    airtableOrigin && new URL('/register', airtableOrigin),
+  ],
+  ['https://mcp.airtable.com/mcp', airtableOrigin && new URL('/mcp', airtableOrigin)],
 ])
 
 const cloudflareOrigin = process.env.PATCHBAY_TEST_CLOUDFLARE_ORIGIN
@@ -49,6 +64,7 @@ dns.lookup = (hostname, options) => {
     (googleOrigin &&
       ['accounts.google.com', 'oauth2.googleapis.com', calendarHost].includes(hostname)) ||
     (gmailOrigin && hostname === 'gmail.googleapis.com') ||
+    (airtableOrigin && ['airtable.com', 'mcp.airtable.com'].includes(hostname)) ||
     (slackOrigin && hostname === 'slack.com') ||
     (cloudflareOrigin && hostname === 'mcp.cloudflare.com') ||
     (teamOrigin && hostname === teamHost)
