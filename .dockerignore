@@ -6,6 +6,7 @@ node_modules
 **/.turbo
 .patchbay-dev
 .patchbay-dev-postgres
+.patchbay-backups
 **/*.tsbuildinfo
 release
 playwright-report

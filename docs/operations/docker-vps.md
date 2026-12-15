@@ -1,36 +1,22 @@
 # VPS setup
 
-Run Patchbay on a Linux server with a public domain. Use this guide when browsers or MCP Clients need a public HTTPS route to Patchbay, including Clients that connect from a cloud service. The dashboard handles sign-in and consent, and the MCP endpoint requires an authorized Client to call tools.
+Run Patchbay with public HTTPS on a Linux server with [Docker Compose](https://docs.docker.com/compose/install/), Git and OpenSSL. This lets cloud-based MCP Clients reach your installation.
 
 ## Point your domains at the server
 
-Create DNS records for two hostnames, such as `app.example.com` and `mcp.example.com`, pointing to the server's public address. Allow inbound TCP ports 80 and 443 for the HTTPS proxy. Patchbay's Compose ports listen on loopback and PostgreSQL stays on the private Docker network.
+Point two DNS records at the server, for example `app.example.com` and `mcp.example.com`. If the server can give Patchbay ports 80 and 443, choose bundled Caddy for automatic HTTPS. If you already run an HTTPS proxy, choose that option in the installer and follow the [proxy requirements](docker.md#proxy-requirements).
 
-## Configure HTTPS
+## Run setup
 
-For a server without an existing HTTPS proxy, [install Caddy](https://caddyserver.com/docs/install) on the host. Add these site blocks to its `Caddyfile`, replacing both example hostnames. Caddy uses your public hostnames to obtain and renew TLS certificates.
-
-```caddyfile
-app.example.com {
-	reverse_proxy 127.0.0.1:7331
-}
-
-mcp.example.com {
-	reverse_proxy 127.0.0.1:4000
-}
-```
-
-Validate and reload Caddy using the instructions for your installation. On a systemd host with the packaged service and its default config path, use the commands below. If you already run an HTTPS proxy, add the two routes following the [proxy requirements](docker.md#proxy-requirements).
+Paste this into an interactive terminal on the Docker host. The installer asks for your two HTTPS addresses, gives you the exact GitHub OAuth callback to register, and starts Patchbay and PostgreSQL. It prints a private setup code and the dashboard URL.
 
 ```sh
-sudo caddy validate --config /etc/caddy/Caddyfile
-sudo systemctl reload caddy
+git clone https://github.com/christianalares/patchbay.git patchbay &&
+  bash patchbay/scripts/self-host.sh vps
 ```
 
-## Install and check both URLs
+Open the printed `/setup` URL, enter the code and sign in with GitHub to claim the installation. Then [connect your first Client](docker.md#connect-your-first-client). To resume an interrupted setup from the checkout, run `bash scripts/self-host.sh vps`.
 
-Follow the [Docker install guide](docker.md) with your actual dashboard and MCP origins. Use the dashboard origin plus `/api/auth/callback/github` for the GitHub OAuth App.
+For future releases, [upgrade Patchbay](docker.md#upgrade-patchbay) from the same checkout.
 
-Once Patchbay starts, visit `/health/ready` on the dashboard origin from outside the server. Then [connect your first Client](docker.md#connect-your-first-client) using the exact MCP URL shown in the dashboard. If dashboard sign-in works and the Client cannot connect, check DNS and TLS for the MCP hostname separately.
-
-Keep the bundled database for a standalone install. If your cloud provider already manages PostgreSQL, follow [Use the image with external PostgreSQL](docker.md#use-the-image-with-external-postgresql) to run Patchbay against a dedicated database over a private connection. Keep a private copy of your application secret and follow the [backup and restore guide](docker.md#back-up-and-restore) before upgrading.
+If you chose bundled Caddy and the certificate is still pending, confirm that both DNS records and inbound TCP ports 80 and 443 reach the server. In the checkout, run `docker compose logs caddy` to see certificate provisioning progress.

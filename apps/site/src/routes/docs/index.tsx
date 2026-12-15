@@ -11,8 +11,8 @@ function Documentation() {
     <article>
       <h1>Self-host Patchbay</h1>
       <p className="docs-lead">
-        Run Patchbay on your own machine with Docker Compose. Choose a guide based on where your
-        Clients need to reach it.
+        Choose where to run Patchbay. A guided installer sets up Docker and walks you through GitHub
+        sign-in.
       </p>
       <div className="docs-choices">
         <Link to={guides.home.path}>
@@ -24,29 +24,13 @@ function Documentation() {
           <span>{guides.vps.description}</span>
         </Link>
       </div>
-      <h2>Docker install</h2>
       <p>
-        If you already have HTTPS set up, <Link to={guides.docker.path}>start with Docker</Link>.
-        The guide covers building from source, GitHub sign-in, and making your first MCP tool call.
+        Already running Patchbay?{' '}
+        <Link to={guides.docker.path} hash="upgrade-patchbay">
+          Upgrade your installation
+        </Link>{' '}
+        or check the <Link to={guides.docker.path}>Docker reference</Link>.
       </p>
-      <h2>Operate your installation</h2>
-      <ul>
-        <li>
-          <Link to={guides.docker.path} hash="back-up-and-restore">
-            Back up and restore
-          </Link>
-        </li>
-        <li>
-          <Link to={guides.docker.path} hash="use-the-image-with-external-postgresql">
-            Use external PostgreSQL
-          </Link>
-        </li>
-        <li>
-          <Link to={guides.docker.path} hash="troubleshoot-setup">
-            Troubleshoot setup
-          </Link>
-        </li>
-      </ul>
     </article>
   )
 }
