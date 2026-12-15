@@ -10,6 +10,11 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as DocsRouteImport } from './routes/docs'
+import { Route as DocsIndexRouteImport } from './routes/docs/index'
+import { Route as DocsHomeServerRouteImport } from './routes/docs/home-server'
+import { Route as DocsSelfHostRouteImport } from './routes/docs/self-host'
+import { Route as DocsVpsRouteImport } from './routes/docs/vps'
 import { Route as PrototypeHeroRouteImport } from './routes/prototype/hero'
 import { Route as PrototypeScrollRouteImport } from './routes/prototype/scroll'
 
@@ -17,6 +22,31 @@ const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
+} as any)
+const DocsRoute = DocsRouteImport.update({
+  id: '/docs',
+  path: '/docs',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DocsIndexRoute = DocsIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => DocsRoute,
+} as any)
+const DocsHomeServerRoute = DocsHomeServerRouteImport.update({
+  id: '/home-server',
+  path: '/home-server',
+  getParentRoute: () => DocsRoute,
+} as any)
+const DocsSelfHostRoute = DocsSelfHostRouteImport.update({
+  id: '/self-host',
+  path: '/self-host',
+  getParentRoute: () => DocsRoute,
+} as any)
+const DocsVpsRoute = DocsVpsRouteImport.update({
+  id: '/vps',
+  path: '/vps',
+  getParentRoute: () => DocsRoute,
 } as any)
 const PrototypeHeroRoute = PrototypeHeroRouteImport.update({
   id: '/prototype/hero',
@@ -31,30 +61,69 @@ const PrototypeScrollRoute = PrototypeScrollRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/docs': typeof DocsRouteWithChildren
+  '/docs/home-server': typeof DocsHomeServerRoute
+  '/docs/self-host': typeof DocsSelfHostRoute
+  '/docs/vps': typeof DocsVpsRoute
   '/prototype/hero': typeof PrototypeHeroRoute
   '/prototype/scroll': typeof PrototypeScrollRoute
+  '/docs/': typeof DocsIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/docs/home-server': typeof DocsHomeServerRoute
+  '/docs/self-host': typeof DocsSelfHostRoute
+  '/docs/vps': typeof DocsVpsRoute
   '/prototype/hero': typeof PrototypeHeroRoute
   '/prototype/scroll': typeof PrototypeScrollRoute
+  '/docs': typeof DocsIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/docs': typeof DocsRouteWithChildren
+  '/docs/home-server': typeof DocsHomeServerRoute
+  '/docs/self-host': typeof DocsSelfHostRoute
+  '/docs/vps': typeof DocsVpsRoute
   '/prototype/hero': typeof PrototypeHeroRoute
   '/prototype/scroll': typeof PrototypeScrollRoute
+  '/docs/': typeof DocsIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/prototype/hero' | '/prototype/scroll'
+  fullPaths:
+    | '/'
+    | '/docs'
+    | '/docs/home-server'
+    | '/docs/self-host'
+    | '/docs/vps'
+    | '/prototype/hero'
+    | '/prototype/scroll'
+    | '/docs/'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/prototype/hero' | '/prototype/scroll'
-  id: '__root__' | '/' | '/prototype/hero' | '/prototype/scroll'
+  to:
+    | '/'
+    | '/docs/home-server'
+    | '/docs/self-host'
+    | '/docs/vps'
+    | '/prototype/hero'
+    | '/prototype/scroll'
+    | '/docs'
+  id:
+    | '__root__'
+    | '/'
+    | '/docs'
+    | '/docs/home-server'
+    | '/docs/self-host'
+    | '/docs/vps'
+    | '/prototype/hero'
+    | '/prototype/scroll'
+    | '/docs/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  DocsRoute: typeof DocsRouteWithChildren
   PrototypeHeroRoute: typeof PrototypeHeroRoute
   PrototypeScrollRoute: typeof PrototypeScrollRoute
 }
@@ -67,6 +136,41 @@ declare module '@tanstack/react-router' {
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/docs': {
+      id: '/docs'
+      path: '/docs'
+      fullPath: '/docs'
+      preLoaderRoute: typeof DocsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/docs/': {
+      id: '/docs/'
+      path: '/'
+      fullPath: '/docs/'
+      preLoaderRoute: typeof DocsIndexRouteImport
+      parentRoute: typeof DocsRoute
+    }
+    '/docs/home-server': {
+      id: '/docs/home-server'
+      path: '/home-server'
+      fullPath: '/docs/home-server'
+      preLoaderRoute: typeof DocsHomeServerRouteImport
+      parentRoute: typeof DocsRoute
+    }
+    '/docs/self-host': {
+      id: '/docs/self-host'
+      path: '/self-host'
+      fullPath: '/docs/self-host'
+      preLoaderRoute: typeof DocsSelfHostRouteImport
+      parentRoute: typeof DocsRoute
+    }
+    '/docs/vps': {
+      id: '/docs/vps'
+      path: '/vps'
+      fullPath: '/docs/vps'
+      preLoaderRoute: typeof DocsVpsRouteImport
+      parentRoute: typeof DocsRoute
     }
     '/prototype/hero': {
       id: '/prototype/hero'
@@ -85,8 +189,25 @@ declare module '@tanstack/react-router' {
   }
 }
 
+interface DocsRouteChildren {
+  DocsHomeServerRoute: typeof DocsHomeServerRoute
+  DocsSelfHostRoute: typeof DocsSelfHostRoute
+  DocsVpsRoute: typeof DocsVpsRoute
+  DocsIndexRoute: typeof DocsIndexRoute
+}
+
+const DocsRouteChildren: DocsRouteChildren = {
+  DocsHomeServerRoute: DocsHomeServerRoute,
+  DocsSelfHostRoute: DocsSelfHostRoute,
+  DocsVpsRoute: DocsVpsRoute,
+  DocsIndexRoute: DocsIndexRoute,
+}
+
+const DocsRouteWithChildren = DocsRoute._addFileChildren(DocsRouteChildren)
+
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  DocsRoute: DocsRouteWithChildren,
   PrototypeHeroRoute: PrototypeHeroRoute,
   PrototypeScrollRoute: PrototypeScrollRoute,
 }

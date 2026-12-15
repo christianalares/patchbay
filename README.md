@@ -4,7 +4,14 @@ Patchbay gives MCP Clients access to named Connections in Personal and Shared
 Workspaces. One server serves the dashboard and MCP endpoint. Hosted and
 self-hosted installations use PostgreSQL.
 
-## Run locally
+## Self-host Patchbay
+
+Start with the [Docker install guide](docs/operations/docker.md). Choose
+[private access on a home server](docs/operations/docker-home.md) or
+[public HTTPS on a VPS](docs/operations/docker-vps.md). Both guides use the same
+Compose setup and lead to your first MCP tool call.
+
+## Run from source for development
 
 Use Node.js 24.15–24.x, pnpm 12.6.0, and a dedicated PostgreSQL database. The
 Compose setup provisions PostgreSQL and starts the same application image used

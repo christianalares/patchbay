@@ -30,6 +30,14 @@ export function Instrument() {
           </p>
           <div className="pb-actions">
             <OpenPatchbay />
+            <a
+              href="/docs"
+              className="pb-try"
+              data-track="section_link"
+              data-destination="self_host"
+            >
+              Self-host
+            </a>
             <a href="#routing" className="pb-try" data-track="try_demo">
               Try the demo <Arrow />
             </a>
