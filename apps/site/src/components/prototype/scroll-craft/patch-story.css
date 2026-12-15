@@ -1,0 +1,295 @@
+.patch-landing.patch-landing--story {
+  --sc-canvas: #101113;
+  --sc-surface: #17191c;
+  --sc-ink: #f0efea;
+  --sc-ink-soft: #bab9b4;
+  --sc-accent: #ecc09a;
+  --sc-accent-ink: #20150f;
+  position: relative;
+  isolation: isolate;
+}
+
+.patch-landing--story .patch-site-header,
+.patch-landing--story .patch-footer {
+  border-color: #3a3837;
+}
+
+.patch-landing--story .patch-hero-field {
+  background: radial-gradient(ellipse at 79% 45%, #1e2025 0%, #131417 54%, transparent 76%);
+}
+
+.patch-landing--story .patch-action:hover {
+  background: #f4d0b1;
+}
+
+.patch-story-device {
+  position: relative;
+  justify-self: center;
+  width: min(112%, 75svh);
+  max-width: calc(100vw - var(--patch-gutter));
+  margin: 0;
+  aspect-ratio: 1561 / 1008;
+}
+
+.patch-story-device img {
+  display: block;
+  width: 100%;
+  height: auto;
+  mask-image:
+    linear-gradient(90deg, transparent, #000 9%, #000 91%, transparent),
+    linear-gradient(180deg, transparent, #000 8%, #000 79%, transparent),
+    radial-gradient(ellipse 4% 24% at 38.6% 101%, #000 64%, transparent);
+  mask-composite: intersect, add;
+}
+
+.patch-story-outlet {
+  position: absolute;
+  left: 38.6%;
+  bottom: 1px;
+}
+
+.patch-story-cable {
+  --patch-wire-size: 15px;
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.patch-story-cable-shadow {
+  stroke: #09090a;
+  stroke-width: calc(var(--patch-wire-size) + 4px);
+  opacity: 0.67;
+  transform: translate(-2px, 2px);
+}
+
+.patch-story-cable-jacket {
+  stroke: #1d2025;
+  stroke-width: var(--patch-wire-size);
+}
+
+.patch-story-cable-reflection {
+  stroke: #646569;
+  stroke-width: max(1px, calc(var(--patch-wire-size) * 0.21));
+  opacity: 0.45;
+  transform: translate(1px, 0);
+}
+
+.patch-story-cable-pulse {
+  opacity: 0;
+  stroke: #ffe0bb;
+  stroke-width: max(1.7px, calc(var(--patch-wire-size) * 0.21));
+  filter: drop-shadow(0 0 4px #f4a868b3);
+}
+
+.patch-story-chapter {
+  position: relative;
+  display: grid;
+  align-content: center;
+  min-height: min(690px, 81svh);
+  padding-block: clamp(72px, 11svh, 150px);
+  border-top: 1px solid #ffffff0f;
+}
+
+.patch-story-chapter > .patch-container {
+  position: relative;
+  z-index: 2;
+  padding-right: clamp(16px, 4vw, 55px);
+}
+
+.patch-story-dock {
+  position: absolute;
+  top: 50%;
+  right: max(12px, calc(var(--patch-gutter) * 0.35));
+  z-index: 2;
+  display: block;
+  width: 24px;
+  height: 34px;
+  transform: translateY(-50%);
+}
+
+.patch-lab .patch-story-dock {
+  right: max(12px, calc(var(--patch-gutter) * 0.62));
+}
+
+.patch-close .patch-story-dock {
+  right: max(12px, calc(var(--patch-gutter) * 0.46));
+}
+
+.patch-story-dock::before {
+  position: absolute;
+  inset: 0 0 50%;
+  border: 1px solid #44454a;
+  border-radius: 5px 5px 2px 2px;
+  background: linear-gradient(90deg, #111215, #34373d 38%, #1e2025 76%, #111214);
+  content: "";
+}
+
+.patch-story-dock i {
+  position: absolute;
+  inset: 50% 2px 0;
+  border: 1px solid #55565b;
+  border-radius: 2px 2px 5px 5px;
+  background: linear-gradient(90deg, #101114, #3e4148 34%, #25282d 72%, #111214);
+  transform: translateY(7px);
+  transition: transform 230ms cubic-bezier(0.23, 0.76, 0.33, 1);
+}
+
+.patch-story-dock[data-connected] i {
+  transform: translateY(0);
+}
+
+.patch-story-dock::after {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #585658;
+  transform: translate(-50%, -50%);
+  content: "";
+}
+
+.patch-story-dock[data-connected]::after {
+  background: #ffdab7;
+  box-shadow: 0 0 9px #ef9b6d9c;
+  animation: patch-story-connect 430ms ease-out both;
+}
+
+@keyframes patch-story-connect {
+  0% {
+    box-shadow: 0 0 18px 6px #ffc78fba;
+  }
+  100% {
+    box-shadow: 0 0 9px #ef9b6d9c;
+  }
+}
+
+.patch-story-inputs-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 0.88fr) minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(35px, 7vw, 104px);
+}
+
+.patch-story-chapter h2 {
+  font-size: clamp(44px, 5.3vw, 82px);
+}
+
+.patch-story-inputs h2 {
+  max-width: 13ch;
+}
+
+.patch-story-inputs p {
+  max-width: 37ch;
+  margin: 21px 0 0;
+  color: var(--sc-ink-soft);
+  font-size: clamp(16px, 1.45vw, 20px);
+  line-height: 1.55;
+}
+
+.patch-story-sources {
+  margin: 0;
+  border-top: 1px solid #55504b;
+  transition: border-color 380ms ease-out;
+}
+
+.patch-story-sources > div {
+  padding: clamp(15px, 2.5svh, 25px) 0;
+  border-bottom: 1px solid #3b3836;
+}
+
+.patch-story-sources dt {
+  font-size: clamp(17px, 1.55vw, 22px);
+  font-weight: 580;
+}
+
+.patch-story-sources dd {
+  margin: 5px 0 0;
+  color: var(--sc-ink-soft);
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.patch-landing--story .patch-lab,
+.patch-landing--story .patch-close {
+  background: transparent;
+}
+
+.patch-landing--story .patch-lab {
+  --sc-ink: #f0efea;
+  --sc-ink-soft: #bab9b4;
+  --sc-accent: #ecc09a;
+}
+
+.patch-landing--story .patch-client-picker button {
+  color: var(--sc-ink);
+  border-color: #575659;
+}
+
+.patch-landing--story .patch-client-picker button[aria-pressed="true"] {
+  color: #141416;
+  border-color: var(--sc-ink);
+}
+
+.patch-landing--story .patch-client-picker button:focus-visible {
+  outline-color: var(--sc-accent);
+}
+
+.patch-landing--story .patch-example-results {
+  border-top-width: 1px;
+  border-top-color: #55504b;
+  transition: border-color 380ms ease-out;
+}
+
+.patch-story-chapter:has(.patch-story-dock[data-connected])
+  :is(.patch-story-sources, .patch-example-results) {
+  border-top-color: #ecc09a;
+}
+
+.patch-landing--story .patch-example-results li,
+.patch-landing--story .patch-results-head {
+  border-color: #454242;
+}
+
+@media (max-width: 650px) {
+  .patch-story-device {
+    width: min(100%, 53svh);
+  }
+
+  .patch-story-chapter > .patch-container {
+    padding-right: 22px;
+  }
+
+  .patch-story-inputs-layout {
+    grid-template-columns: 1fr;
+    gap: 30px;
+  }
+
+  .patch-story-chapter .patch-story-dock {
+    right: 7px;
+    width: 16px;
+    height: 28px;
+  }
+
+  .patch-story-chapter.patch-lab .patch-story-dock {
+    right: 12px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .patch-story-dock[data-connected]::after {
+    animation: none;
+  }
+
+  .patch-story-dock i {
+    transition: none;
+  }
+}

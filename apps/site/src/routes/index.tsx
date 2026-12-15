@@ -1,9 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router'
+import { Home, homeHead } from '../components/home/home'
 
 export const Route = createFileRoute('/')({
-  component: Site,
+  head: () => homeHead,
+  component: Home,
 })
-
-function Site() {
-  return <h1>Patchbay</h1>
-}

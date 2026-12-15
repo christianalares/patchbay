@@ -1,0 +1,201 @@
+.patch-logo-reveal {
+  --logo-grid-step: max(3.1vw, 24px);
+  --logo-grid-zoom: 2.8;
+  --logo-grid-drift: 0px;
+  --logo-board: min(97.375cqw, 92.625cqh);
+  position: relative;
+  height: 100svh;
+  min-height: 280px;
+  overflow: clip;
+  isolation: isolate;
+  container-type: size;
+  background: radial-gradient(ellipse at 52% 39%, #101514 0%, #0a0c0c 56%, #070808 100%);
+  color: #f5f5f3;
+}
+
+.patch-logo-grid,
+.patch-logo-grain {
+  position: absolute;
+  pointer-events: none;
+}
+
+.patch-logo-grid {
+  inset: -14%;
+  background:
+    radial-gradient(circle at center, #b7c8c34d 0.75px, transparent 1.35px) center /
+    var(--logo-grid-step) var(--logo-grid-step);
+  transform: translate3d(0, var(--logo-grid-drift), 0) scale(var(--logo-grid-zoom));
+  opacity: 0.32;
+}
+
+.patch-logo-grain {
+  inset: 0;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.94' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  opacity: 0.028;
+}
+
+.patch-logo-opening,
+.patch-logo-camera {
+  position: absolute;
+  inset: 0;
+}
+
+.patch-logo-opening i {
+  position: absolute;
+  bottom: 8%;
+  left: 11.7%;
+  width: min(4.98vw, 14.5vh);
+  height: 35%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent, #b6d2c999 38%, #b6d2c940 65%, transparent);
+  transform: translateX(-50%);
+}
+
+.patch-logo-opening i:nth-child(2) {
+  left: 50%;
+  height: 58%;
+}
+
+.patch-logo-opening i:nth-child(3) {
+  left: 88.3%;
+  height: 81%;
+}
+
+.patch-logo-camera {
+  width: 100%;
+  height: 100%;
+  visibility: hidden;
+}
+
+.patch-logo-reveal[data-phase] .patch-logo-camera {
+  visibility: visible;
+}
+
+.patch-logo-reveal[data-phase] .patch-logo-opening {
+  display: none;
+}
+
+.patch-logo-veil {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.patch-logo-reveal[data-veil] .patch-logo-camera {
+  visibility: hidden;
+}
+
+.patch-logo-reveal[data-veil] .patch-logo-veil {
+  visibility: visible;
+}
+
+.patch-logo-stroke {
+  stroke: currentColor;
+}
+
+.patch-logo-replay {
+  position: absolute;
+  right: max(20px, env(safe-area-inset-right));
+  bottom: max(18px, env(safe-area-inset-bottom));
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 3px 11px;
+  color: #c3c3c0;
+  background: #111;
+  border: 1px solid #3c3c3b;
+  border-radius: 3px;
+  font: 500 13px / 1.2 var(--sc-font-text);
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity 220ms ease,
+    color 160ms ease;
+}
+
+.patch-logo-replay svg {
+  width: 15px;
+  height: 15px;
+  stroke: currentColor;
+  stroke-width: 1.4px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.patch-logo-reveal[data-phase="settled"] .patch-logo-replay,
+.patch-logo-replay:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.patch-logo-reveal[data-phase="drawing"] .patch-logo-replay:not(:focus-visible) {
+  transition: none;
+}
+
+.patch-logo-replay:hover {
+  color: #fff;
+}
+
+.patch-landing--reveal .patch-site-header,
+.patch-landing--reveal .patch-hero {
+  color: #f5f5f3;
+  background: #111;
+}
+
+.patch-landing--reveal .patch-site-header {
+  box-shadow: 0 0 0 100vmax #111;
+  clip-path: inset(0 -100vmax);
+  border-color: #363636;
+}
+
+.patch-landing--reveal .patch-hero-layout {
+  display: block;
+  min-height: 0;
+  padding-block: clamp(64px, 12vh, 132px);
+}
+
+.patch-landing--reveal .patch-hero-copy {
+  width: 100%;
+}
+
+.patch-landing--reveal .patch-hero-copy p {
+  color: #bfbfbd;
+}
+
+.patch-landing--reveal .patch-hero-rule {
+  background: #363636;
+}
+
+@media (max-width: 650px) {
+  .patch-logo-replay {
+    right: max(14px, env(safe-area-inset-right));
+    bottom: max(12px, env(safe-area-inset-bottom));
+  }
+}
+
+@media (prefers-reduced-motion: reduce), (scripting: none) {
+  .patch-logo-opening,
+  .patch-logo-replay {
+    display: none;
+  }
+
+  .patch-logo-camera {
+    visibility: visible;
+  }
+
+  .patch-logo-reveal:not([data-phase]) .patch-logo-camera {
+    inset: 50% auto auto 50%;
+    width: var(--logo-board);
+    height: var(--logo-board);
+    transform: translate(-50%, -50%);
+  }
+
+  .patch-logo-grid {
+    --logo-grid-zoom: 1;
+  }
+}
