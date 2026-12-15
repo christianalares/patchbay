@@ -4,6 +4,7 @@ import chatgpt from '../prototype/scroll-craft/client-marks/chatgpt.png'
 import claude from '../prototype/scroll-craft/client-marks/claude.svg'
 import github from '../prototype/scroll-craft/provider-marks/github.svg'
 import calendar from '../prototype/scroll-craft/provider-marks/google-calendar.svg'
+import { track } from './analytics'
 import codex from './assets/agents/codex.svg'
 import copilot from './assets/agents/copilot.svg'
 import cursor from './assets/agents/cursor.svg'
@@ -135,7 +136,13 @@ export function Access() {
   }
 
   return (
-    <section className="pb-access" id="access" aria-labelledby="access-title" data-sc-act="flow">
+    <section
+      className="pb-access"
+      id="access"
+      data-section="access"
+      aria-labelledby="access-title"
+      data-sc-act="flow"
+    >
       <div className="pb-width">
         <div className="pb-access-copy" data-sc-copy="">
           <h2 id="access-title">Different agents, different access.</h2>
@@ -150,6 +157,8 @@ export function Access() {
               return (
                 <button
                   key={client.name}
+                  data-track="demo_client"
+                  data-client={client.name}
                   type="button"
                   aria-pressed={client === selected}
                   onClick={() => select(client)}
@@ -188,7 +197,15 @@ export function Access() {
                   <input
                     type="checkbox"
                     checked={enabled[index] ?? false}
-                    onChange={() => toggle(index)}
+                    onChange={(event) => {
+                      track('demo_permission', {
+                        client: selected.name,
+                        connection: name,
+                        tool: action,
+                        enabled: event.currentTarget.checked,
+                      })
+                      toggle(index)
+                    }}
                   />
                 </label>
               )

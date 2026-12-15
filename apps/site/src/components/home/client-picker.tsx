@@ -1,4 +1,5 @@
 import { type KeyboardEvent, useEffect, useId, useRef, useState } from 'react'
+import { track } from './analytics'
 import './client-picker.css'
 
 type PickerProps = {
@@ -26,8 +27,12 @@ export function ClientPicker({ choices, selected, choose, disabled }: PickerProp
       }
     }
 
+    track('demo_picker', { open: true })
     document.addEventListener('pointerdown', dismiss, true)
-    return () => document.removeEventListener('pointerdown', dismiss, true)
+    return () => {
+      document.removeEventListener('pointerdown', dismiss, true)
+      track('demo_picker', { open: false })
+    }
   }, [expanded])
 
   function show(index: number) {
