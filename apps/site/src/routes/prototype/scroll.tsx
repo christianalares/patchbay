@@ -1,8 +1,9 @@
 import { createFileRoute, notFound } from '@tanstack/react-router'
-import {
-  ScrollLanding,
-  scrollLandingHead,
-} from '../../components/prototype/scroll-craft/scroll-landing'
+
+// Keep the studio experiments and their WebGL dependencies out of the public bundle.
+const preview = import.meta.env.DEV
+  ? await import('../../components/prototype/scroll-craft/scroll-landing')
+  : undefined
 
 export const Route = createFileRoute('/prototype/scroll')({
   validateSearch: (
@@ -34,14 +35,18 @@ export const Route = createFileRoute('/prototype/scroll')({
       throw notFound()
     }
   },
-  head: () => scrollLandingHead,
+  head: () => preview?.scrollLandingHead ?? {},
   component: ScrollPreview,
 })
 
 function ScrollPreview() {
   const { intro, variant, light = 'blue', glass = 'satin' } = Route.useSearch()
+  if (!preview) {
+    throw notFound()
+  }
+
   return (
-    <ScrollLanding
+    <preview.ScrollLanding
       key={`${intro ?? variant ?? 'scroll'}-${light}-${glass}`}
       intro={intro}
       variant={variant}

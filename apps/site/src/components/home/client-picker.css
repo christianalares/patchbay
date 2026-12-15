@@ -1,0 +1,111 @@
+.pb-picker {
+  position: relative;
+  flex: none;
+}
+
+.pb-picker button {
+  display: flex;
+  align-items: center;
+  font-weight: 500;
+  gap: 8px;
+}
+
+.pb-picker [role="combobox"] {
+  margin-left: -8px;
+  min-height: 36px;
+  padding-inline: 8px;
+  color: var(--ink);
+  border-radius: 6px;
+  font-weight: 560;
+}
+
+.pb-picker [role="combobox"] svg {
+  color: #f7af7e;
+  transition: transform 230ms var(--ease);
+}
+
+.pb-picker [aria-expanded="true"] {
+  color: var(--ink);
+  background: #ffb36b24;
+}
+
+.pb-picker [aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+
+.pb-picker [role="listbox"] {
+  position: absolute;
+  z-index: 3;
+  width: max-content;
+  left: -8px;
+  top: calc(100% + 6px);
+  display: grid;
+  padding: 5px;
+  font-size: 14px;
+  color: var(--ink);
+  border-radius: 11px;
+  background: linear-gradient(126deg, #393533, #222123 85%);
+  box-shadow:
+    inset 0 1px 0 #ffffff35,
+    inset 0 0 0 1px #ffffff22,
+    0 0 0 1px #0e0e0f,
+    0 16px 38px #000a,
+    0 4px 8px #0005;
+  transform-origin: 28% top;
+  transition:
+    opacity 150ms ease,
+    transform 240ms var(--ease),
+    visibility 150ms;
+}
+
+.pb-picker [role="listbox"][data-above="true"] {
+  top: auto;
+  bottom: calc(100% + 6px);
+  transform-origin: 28% bottom;
+}
+
+.pb-picker [aria-hidden="true"][role="listbox"] {
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transform: perspective(350px) rotateX(-15deg) scale(0.94);
+}
+
+.pb-picker [role="option"] {
+  min-height: 44px;
+  color: #e6e5e3;
+  padding: 0 12px;
+  gap: 11px;
+  border-radius: 7px;
+}
+
+.pb-picker [role="option"] span {
+  color: #c3b9b2;
+  font-size: 12px;
+}
+
+.pb-picker [role="option"] svg {
+  margin-left: auto;
+  opacity: 0;
+  transform: scale(0.65);
+  transition:
+    opacity 160ms ease,
+    transform 220ms var(--ease);
+}
+
+.pb-picker [aria-selected="true"] svg {
+  opacity: 1;
+  transform: none;
+}
+
+.pb-picker [data-current="true"] {
+  background: #ffc4991e;
+  color: #ffcdac;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .pb-picker [role="combobox"]:hover {
+    color: #fff;
+    background: #ffb36b24;
+  }
+}

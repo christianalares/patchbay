@@ -1,7 +1,10 @@
 import { createFileRoute, Link, notFound } from '@tanstack/react-router'
 import { useState } from 'react'
 import { EdgeLight, PatchbayMark, SignalPulse } from '../../components/prototype/hero-art'
-import '../../components/prototype/hero-prototype.css'
+
+if (import.meta.env.DEV) {
+  await import('../../components/prototype/hero-prototype.css')
+}
 
 export const Route = createFileRoute('/prototype/hero')({
   validateSearch: (search): { variant: 'compare' | 'pulse' | 'edge' } => {

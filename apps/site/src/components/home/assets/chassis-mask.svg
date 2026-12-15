@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1561" height="1008" viewBox="0 0 1561 1008">
+  <defs>
+    <filter id="feather" x="-10%" y="-10%" width="120%" height="130%">
+      <feGaussianBlur stdDeviation="4"/>
+    </filter>
+    <linearGradient id="tail" x2="0" y2="1">
+      <stop offset=".7" stop-color="white"/>
+      <stop offset="1" stop-color="white" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <g filter="url(#feather)" fill="white">
+    <path d="M111 520 198 108C209 50 267 22 330 22H1238C1301 22 1348 51 1357 108L1446 517 1440 716Q1435 806 1330 808H228Q119 802 118 720Z"/>
+    <path d="M413 764H727L757 907H386Z" fill="url(#tail)"/>
+  </g>
+</svg>
