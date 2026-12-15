@@ -1,6 +1,10 @@
 import { createServer } from 'node:http'
 import { getRequestListener } from '@hono/node-server'
-import { openPostgresInstallation, readSlackClientId } from '@patchbay/services'
+import {
+  openPostgresInstallation,
+  readGoogleOAuthClient,
+  readSlackClientId,
+} from '@patchbay/services'
 import { createClientGrantAdapter } from './client-grant-adapter.js'
 import { createCollaborativeAdapter } from './collaborative-adapter.js'
 import {
@@ -26,12 +30,14 @@ import { createWorkspaceConnectionAdapter } from './workspace-connection-adapter
 export async function startPostgres(config: Awaited<ReturnType<typeof readConfiguration>>) {
   const github = readCollaborativeConfiguration(config, process.env, true)
   const slackClientId = readSlackClientId(process.env)
+  const googleOAuthClient = readGoogleOAuthClient(process.env)
   const installation = await openPostgresInstallation(
     config.storage.connectionString,
     config.storage.key,
     'initialize',
     'serve',
     slackClientId,
+    googleOAuthClient,
   )
 
   try {

@@ -8,6 +8,7 @@ const mcpHosts = new Set(['mcp.notion.com', 'custom.example.test'])
 const restOrigin = process.env.PATCHBAY_TEST_NOTION_REST_ORIGIN
 const triggerOrigin = process.env.PATCHBAY_TEST_TRIGGER_ORIGIN
 const googleOrigin = process.env.PATCHBAY_TEST_GOOGLE_ORIGIN
+const calendarHost = 'calendarmcp.googleapis.com'
 const gmailOrigin = process.env.PATCHBAY_TEST_GMAIL_ORIGIN
 const slackOrigin = process.env.PATCHBAY_TEST_SLACK_ORIGIN
 const fixtures = new Map([
@@ -16,6 +17,11 @@ const fixtures = new Map([
     googleOrigin && new URL('/metadata', googleOrigin),
   ],
   ['https://oauth2.googleapis.com/token', googleOrigin && new URL('/token', googleOrigin)],
+  [
+    `https://${calendarHost}/.well-known/oauth-protected-resource/mcp/v1self`,
+    googleOrigin && new URL('/resource-metadata', googleOrigin),
+  ],
+  [`https://${calendarHost}/mcp/v1self`, googleOrigin && new URL('/mcp', googleOrigin)],
   ['https://slack.com/api/oauth.v2.user.access', slackOrigin && new URL('/token', slackOrigin)],
 ])
 
@@ -40,7 +46,8 @@ dns.lookup = (hostname, options) => {
     mcpHosts.has(hostname) ||
     (restOrigin && hostname === 'api.notion.com') ||
     (triggerOrigin && hostname === 'api.trigger.dev') ||
-    (googleOrigin && ['accounts.google.com', 'oauth2.googleapis.com'].includes(hostname)) ||
+    (googleOrigin &&
+      ['accounts.google.com', 'oauth2.googleapis.com', calendarHost].includes(hostname)) ||
     (gmailOrigin && hostname === 'gmail.googleapis.com') ||
     (slackOrigin && hostname === 'slack.com') ||
     (cloudflareOrigin && hostname === 'mcp.cloudflare.com') ||

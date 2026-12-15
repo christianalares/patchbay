@@ -2,6 +2,7 @@ import { catalogOAuthPublicSetup, type ProviderDefinition } from '@patchbay/cont
 import { calendarDefinition } from './provider-definitions/calendar.js'
 import { gmailDefinition } from './provider-definitions/gmail.js'
 import { gmailReadWriteSetup } from './provider-definitions/gmail-read-write.js'
+import { googleCalendarMcpSetup } from './provider-definitions/google-workspace.js'
 import { nativeMcpDefinitions } from './provider-definitions/native-mcp.js'
 import { notionDefinition } from './provider-definitions/notion.js'
 import { railwayDefinition } from './provider-definitions/railway.js'
@@ -24,11 +25,28 @@ export const catalogSeed = {
   ],
 }
 
-const workspaceDefinitions = catalogSeed.definitions.map((provider) =>
-  provider.providerId === 'gmail'
-    ? { ...provider, setups: [...provider.setups, gmailReadWriteSetup] }
-    : provider,
-)
+const workspaceDefinitions = catalogSeed.definitions.map((provider) => {
+  if (provider.providerId === 'gmail') {
+    return { ...provider, setups: [...provider.setups, gmailReadWriteSetup] }
+  }
+  if (provider.providerId === 'calendar') {
+    return { ...provider, setups: [...provider.setups, googleCalendarMcpSetup] }
+  }
+
+  return provider
+})
+
+function workspaceDefaultProvider(provider: ProviderDefinition, managedGoogle: boolean) {
+  if (provider.providerId === 'calendar' && managedGoogle) {
+    return {
+      ...provider,
+      summary: 'List Google calendars and find events with your Google account.',
+      setups: [googleCalendarMcpSetup],
+    }
+  }
+
+  return provider
+}
 
 export function bundledWorkspaceOpenapi(providerId: string, setupId: string) {
   const provider = [triggerDefinition, vercelDefinition].find(
@@ -38,8 +56,10 @@ export function bundledWorkspaceOpenapi(providerId: string, setupId: string) {
   return provider && setup ? { name: provider.name, setup } : null
 }
 
-export function bundledWorkspaceOAuth(providerId: string, setupId: string) {
-  const provider = workspaceDefinitions.find((item) => item.providerId === providerId)
+export function bundledWorkspaceOAuth(providerId: string, setupId: string, managedGoogle = false) {
+  const definitions = providerId === 'calendar' ? catalogSeed.definitions : workspaceDefinitions
+  const definition = definitions.find((item) => item.providerId === providerId)
+  const provider = definition && workspaceDefaultProvider(definition, managedGoogle)
   const setup = provider?.setups.find((item) => item.id === setupId)
   if (!provider || !setup || setup.authentication.type !== 'oauth-code') {
     return null
@@ -110,8 +130,9 @@ function workspacePreset(
   return null
 }
 
-export function bundledWorkspaceApps(managedSlack = false) {
-  return catalogSeed.definitions.map(({ providerId, name, summary, setups }) => {
+export function bundledWorkspaceApps(managedSlack = false, managedGoogle = false) {
+  return catalogSeed.definitions.map((provider) => {
+    const { providerId, name, summary, setups } = workspaceDefaultProvider(provider, managedGoogle)
     const options = setups.map((setup) => ({
       setup,
       preset: workspacePreset(providerId, setup, managedSlack),

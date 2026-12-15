@@ -45,6 +45,8 @@ export default defineRailway((context) => {
       GITHUB_CLIENT_ID: context.shared.GITHUB_CLIENT_ID,
       GITHUB_CLIENT_SECRET: context.shared.GITHUB_CLIENT_SECRET,
       PATCHBAY_SLACK_CLIENT_ID: preserve(),
+      PATCHBAY_GOOGLE_CLIENT_ID: preserve(),
+      PATCHBAY_GOOGLE_CLIENT_SECRET: preserve(),
       PATCHBAY_DATABASE_URL: preserve(),
       PATCHBAY_GITHUB_CLIENT_ID: preserve(),
       PATCHBAY_GITHUB_CLIENT_SECRET: preserve(),

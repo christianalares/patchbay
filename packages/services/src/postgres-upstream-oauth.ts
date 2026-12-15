@@ -37,7 +37,9 @@ import {
   type PostgresUpstreamCredentials,
   postgresGrantBinding,
 } from './postgres-upstream-credentials.js'
+import { googleWorkspaceTools } from './provider-definitions/google-workspace.js'
 import { restoreReviewRequired } from './restore-repairs.js'
+import type { GoogleOAuthClient } from './server-configuration.js'
 import { bindWorkspaceCredentialProvenance } from './shared-connection-credentials.js'
 import {
   assertUpstreamOAuthOrigin,
@@ -75,6 +77,7 @@ export function createPostgresUpstreamOAuth(
   key: Buffer,
   installationId: string,
   slackClientId?: string,
+  googleOAuthClient?: GoogleOAuthClient,
 ) {
   const secrets = upstreamOAuthSecretStore(key, installationId)
   const budget = () => AbortSignal.any([storage.ownershipLost, AbortSignal.timeout(10_000)])
@@ -169,7 +172,11 @@ export function createPostgresUpstreamOAuth(
         const grant = saved.encryptedCredential ? credentials.grant(saved) : null
         const expired = grant?.expiresAt != null && grant.expiresAt <= Date.now()
         const slack = isSlackWebApiOAuth(setup)
-        const managedSlackApp = slack && !!slackClientId
+        const managedApp = googleWorkspaceTools(saved)
+          ? 'google'
+          : slack && slackClientId
+            ? 'slack'
+            : null
         const callback = postgresUpstreamOAuthCallback(
           origin,
           setup,
@@ -197,10 +204,10 @@ export function createPostgresUpstreamOAuth(
             !saved.oauthRefreshPending &&
             !(await connectionPaused(db, saved)),
           needsApp:
-            !managedSlackApp &&
+            !managedApp &&
             setup.registration === 'preregistered' &&
             grant?.prepared.origin !== origin,
-          managedSlackApp,
+          managedApp,
           preregistered: setup.registration === 'preregistered',
           clientSecretRequired: setup.clientAuthMethod !== 'none',
           callback,
@@ -219,18 +226,31 @@ export function createPostgresUpstreamOAuth(
 
       const bundled = setupFor(saved)
       const slack = isSlackWebApiOAuth(bundled)
-      const managedClientId = slack ? slackClientId : undefined
+      const google = googleWorkspaceTools(saved)
+      if (google && !googleOAuthClient) {
+        throw new OperationError(
+          'CONFIG_INVALID',
+          'The installation needs its Google OAuth app configured.',
+        )
+      }
 
-      if (managedClientId && (clientId !== undefined || clientSecret !== undefined)) {
-        throw new OperationError('INPUT_INVALID', 'This Connection uses the deployment Slack app.')
+      const managedClient = google
+        ? googleOAuthClient
+        : slack && slackClientId
+          ? { clientId: slackClientId, clientSecret: undefined }
+          : undefined
+
+      if (managedClient && (clientId !== undefined || clientSecret !== undefined)) {
+        throw new OperationError('INPUT_INVALID', 'This Connection uses the deployment OAuth app.')
       }
 
       const existing = saved.encryptedCredential && credentials.grant(saved).prepared
-      const reuse = !!existing && existing.origin === origin && !clientId && !clientSecret
+      const reuse =
+        !google && !!existing && existing.origin === origin && !clientId && !clientSecret
       const setup = upstreamOAuthSetupSchema.parse({
         ...bundled,
-        clientId: managedClientId ?? clientId,
-        clientSecret,
+        clientId: managedClient?.clientId ?? clientId,
+        clientSecret: managedClient?.clientSecret ?? clientSecret,
       })
       const callback =
         slack && reuse

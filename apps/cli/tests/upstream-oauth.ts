@@ -42,6 +42,7 @@ export async function upstreamOAuthFixture(sameOriginResource = false, publicOri
     holdToken: false,
     largeRotation: false,
     resource: '',
+    resourceIssuer: '',
     tokenShape: 'standard',
     authorizationPath: '/authorize',
     tokenEndpoint: '',
@@ -146,7 +147,7 @@ export async function upstreamOAuthFixture(sameOriginResource = false, publicOri
       response.end(
         JSON.stringify({
           resource: controls.resource || resource.endpoint,
-          authorization_servers: [origin],
+          authorization_servers: [controls.resourceIssuer || origin],
           scopes_supported: controls.omitScope ? undefined : ['read'],
         }),
       )
@@ -478,7 +479,9 @@ export async function consentWorkspaceOAuth(
     await route.fulfill({ status: 302, headers: { Location: callback.href } })
   })
   try {
-    await page.getByRole('button', { name: /^(Sign in with provider|Reconnect)$/ }).click()
+    await page
+      .getByRole('button', { name: /^(Sign in with provider|Connect Google|Reconnect)$/ })
+      .click()
     await expect(page.getByRole('heading', { name: 'Confirm provider access' })).toBeVisible()
   } finally {
     await page.unroute(pattern)
