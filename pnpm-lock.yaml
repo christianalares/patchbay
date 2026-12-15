@@ -324,6 +324,9 @@ importers:
       react-markdown:
         specifier: 10.1.0
         version: 10.1.0(@types/react@19.3.0)(react@19.3.1)
+      srvx:
+        specifier: 1.0.8
+        version: 1.0.8
       three:
         specifier: ^0.187.0
         version: 0.187.0
