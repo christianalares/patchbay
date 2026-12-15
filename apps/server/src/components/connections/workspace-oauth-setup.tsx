@@ -66,7 +66,7 @@ export function WorkspaceOAuthSetup({
               disabled={oauth.isPending}
             />
           </Field>
-          {providerId === 'gmail' && (
+          {providerId === 'gmail' && setupId === 'rest' && (
             <div className="space-y-2">
               <p id="gmail-access-label" className="text-sm font-medium">
                 Gmail permissions

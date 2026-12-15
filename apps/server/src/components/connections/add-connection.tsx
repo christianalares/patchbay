@@ -43,6 +43,21 @@ const bundledAppDetails = new Map<string, { category: string; description: strin
     { category: 'Communication', description: 'Search your Gmail inbox and read messages.' },
   ],
   [
+    'google-docs',
+    { category: 'Productivity', description: 'Read Google Docs text and document structure.' },
+  ],
+  [
+    'google-drive',
+    { category: 'Productivity', description: 'Find Google Drive files and read their contents.' },
+  ],
+  [
+    'google-sheets',
+    {
+      category: 'Productivity',
+      description: 'Read spreadsheet metadata, worksheets, and cell ranges.',
+    },
+  ],
+  [
     'neon',
     {
       category: 'Developer tools',

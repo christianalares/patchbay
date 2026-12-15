@@ -98,7 +98,7 @@ export async function openPostgresInstallation(
       coordinator,
       oauth,
       slackClientId,
-      !!googleOAuthClient,
+      googleOAuthClient?.providers,
     )
     const memberConnectionGrants = createPostgresMemberGrants(database, coordinator)
     opened = true

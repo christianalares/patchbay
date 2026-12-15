@@ -3,7 +3,7 @@ import type { UpstreamOAuthSetup } from '@patchbay/contracts'
 import { isOperationError, OperationError, tryCatch } from '@patchbay/utils'
 import { z } from 'zod'
 import { customMcpAppId } from './custom-mcp-oauth.js'
-import { matchesGoogleCalendarResourceIssuer } from './provider-definitions/google-workspace.js'
+import { matchesGoogleWorkspaceResourceIssuer } from './provider-definitions/google-workspace.js'
 import {
   clientSchema,
   mcpOAuthResource,
@@ -93,7 +93,7 @@ export async function prepareUpstreamOAuth(
       // Google's resource metadata uses a trailing slash that its OpenID issuer omits.
       return (
         issuer === setup.issuer ||
-        matchesGoogleCalendarResourceIssuer(saved.endpoint, resource, setup.issuer, issuer)
+        matchesGoogleWorkspaceResourceIssuer(saved.endpoint, resource, setup.issuer, issuer)
       )
     })
 

@@ -63,6 +63,13 @@ function object(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
+function referenceAnnotation(key: string, value: unknown) {
+  return (
+    (['title', 'description'].includes(key) && typeof value === 'string') ||
+    (['readOnly', 'writeOnly', 'deprecated'].includes(key) && typeof value === 'boolean')
+  )
+}
+
 function prepareSchema(root: unknown, credentialHeader: string | null) {
   let nodes = 0
   const mirrors = new Set<string>()
@@ -90,7 +97,9 @@ function prepareSchema(root: unknown, credentialHeader: string | null) {
       if (
         typeof value.$ref !== 'string' ||
         !/^#\/(?:\$defs|definitions)\//.test(value.$ref) ||
-        Object.keys(value).length !== 1 ||
+        Object.entries(value).some(
+          ([key, item]) => key !== '$ref' && !referenceAnnotation(key, item),
+        ) ||
         refs.has(value.$ref)
       ) {
         throw new Error('Unsupported reference')
@@ -116,6 +125,15 @@ function prepareSchema(root: unknown, credentialHeader: string | null) {
 
     const output: Record<string, unknown> = {}
     for (const [key, item] of Object.entries(value)) {
+      if (
+        (key === 'x-google-identifier' && typeof item === 'boolean') ||
+        (key === 'x-google-enum-descriptions' &&
+          Array.isArray(item) &&
+          item.every((description) => typeof description === 'string'))
+      ) {
+        continue
+      }
+
       if (!schemaKeys.has(key)) {
         throw new Error('Unsupported schema keyword')
       }

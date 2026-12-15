@@ -28,11 +28,19 @@ Gmail and Calendar were in Developer Preview when Patchbay selected their REST r
 
 Patchbay uses bounded REST operations for Gmail and retains its Calendar REST setup. The current upstream MCP profile ends the call when it requires interactive continuation. Using Google's primary MCP endpoints would require support for relaying provider approval prompts and approval testing with the intended clients. REST eligibility depends on the account, app, provider policies and consent below. [Upstream profiles contract](upstream-profiles-contract.md)
 
-### Deployment-configured Google Calendar app
+### Deployment-configured Google Workspace app
 
-When both `PATCHBAY_GOOGLE_CLIENT_ID` and `PATCHBAY_GOOGLE_CLIENT_SECRET` are configured, new Calendar Connections use the deployment's Google Web OAuth client and Google's Calendar MCP server at `https://calendarmcp.googleapis.com/mcp/v1self`. Configure the OAuth client for AI-powered agents and register the exact redirect URI `<dashboard-origin>/api/upstream/oauth/callback/google`. Use an eligible account approved for the environment's consent screen. Installations can set their own OAuth client, and installations without the pair retain the operator-provided Calendar REST setup. Existing Calendar Connections keep their saved setup. [Google setup](https://developers.google.com/workspace/calendar/api/guides/configure-mcp-server).
+When both `PATCHBAY_GOOGLE_CLIENT_ID` and `PATCHBAY_GOOGLE_CLIENT_SECRET` are configured, new Google Connections use the deployment's Google Web OAuth client and the relevant Google Workspace MCP server at `/mcp/v1self`. Configure the OAuth client for AI-powered agents and register the exact redirect URI `<dashboard-origin>/api/upstream/oauth/callback/google`. Use an eligible account approved for the environment's consent screen. `PATCHBAY_GOOGLE_PROVIDERS` enables Provider IDs from the table below and defaults to `calendar`. Installations without the managed configuration offer the operator-provided Gmail and Calendar REST setups. Existing Connections keep their saved setup. [Google Workspace MCP setup](https://developers.google.com/workspace/guides/configure-mcp-servers).
 
-The pilot requests `calendar.calendarlist.readonly` and `calendar.events.readonly` with offline access and account selection. It exposes `get_event`, `list_calendars`, `list_events` and `search_events`. Each Connection has its own encrypted grant and callers need current Connection Grants. Google Workspace policies can restrict what the limited endpoint returns, and Google-side revocation for the project may affect other Connections for the same Google account. [Form elicitation and limited endpoint](https://developers.google.com/workspace/guides/mcp-elicitation) · [Google revocation](https://developers.google.com/identity/protocols/oauth2/web-server#tokenrevoke).
+| Provider ID | Scope suffixes under `https://www.googleapis.com/auth/` | Available reads |
+| --- | --- | --- |
+| `calendar` | `calendar.calendarlist.readonly`, `calendar.events.readonly` | Calendars and event search and retrieval |
+| `gmail` | `gmail.readonly` | Thread search, message and thread reads, and labels |
+| `google-drive` | `drive.readonly` | File search, metadata, and content |
+| `google-docs` | `documents.readonly` | Document text and structure by ID |
+| `google-sheets` | `spreadsheets.readonly` | Spreadsheet metadata and cell values by ID |
+
+Each new authorization requests offline access and account selection. Each Connection has its own encrypted grant and callers need current Connection Grants. Gmail support here covers reading and search. Sending, archiving, and attachment downloads in existing Gmail REST Connections require a separate migration decision. Google Workspace policies can restrict results or require user approval even on `/mcp/v1self`. Google-side revocation for the project may affect other Connections for the same Google account. [Google MCP tool sets](https://developers.google.com/workspace/guides/mcp-server-tools) · [Form elicitation and limited endpoint](https://developers.google.com/workspace/guides/mcp-elicitation) · [Google revocation](https://developers.google.com/identity/protocols/oauth2/web-server#tokenrevoke).
 
 ## Manual Notion REST recipe (retained alternative)
 

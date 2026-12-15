@@ -2,13 +2,18 @@ import { isIP } from 'node:net'
 import { parseArgs } from 'node:util'
 import { upstreamOAuthProtocolValueSchema } from '@patchbay/contracts'
 import { OperationError, tryCatch } from '@patchbay/utils'
+import { googleWorkspaceDefinitions } from './provider-definitions/google-workspace.js'
 import { readStorageConfiguration } from './storage-configuration.js'
 
 export const defaultServerPort = 7331
 
 export function readGoogleOAuthClient(env: NodeJS.ProcessEnv) {
   const { PATCHBAY_GOOGLE_CLIENT_ID, PATCHBAY_GOOGLE_CLIENT_SECRET } = env
-  if (PATCHBAY_GOOGLE_CLIENT_ID === undefined && PATCHBAY_GOOGLE_CLIENT_SECRET === undefined) {
+  if (
+    PATCHBAY_GOOGLE_CLIENT_ID === undefined &&
+    PATCHBAY_GOOGLE_CLIENT_SECRET === undefined &&
+    env.PATCHBAY_GOOGLE_PROVIDERS === undefined
+  ) {
     return undefined
   }
 
@@ -21,7 +26,18 @@ export function readGoogleOAuthClient(env: NodeJS.ProcessEnv) {
     )
   }
 
-  return { clientId: clientId.data, clientSecret: clientSecret.data }
+  const providers: ReadonlySet<string> = new Set(
+    (env.PATCHBAY_GOOGLE_PROVIDERS ?? 'calendar').split(',').map((provider) => provider.trim()),
+  )
+  const supported = googleWorkspaceDefinitions.map(({ providerId }) => providerId)
+  if ([...providers].some((provider) => !supported.includes(provider))) {
+    throw new OperationError(
+      'CONFIG_INVALID',
+      `Set PATCHBAY_GOOGLE_PROVIDERS to a comma-separated selection from ${supported.join(', ')}.`,
+    )
+  }
+
+  return { clientId: clientId.data, clientSecret: clientSecret.data, providers }
 }
 
 export type GoogleOAuthClient = NonNullable<ReturnType<typeof readGoogleOAuthClient>>

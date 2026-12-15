@@ -2,7 +2,7 @@ import { catalogOAuthPublicSetup, type ProviderDefinition } from '@patchbay/cont
 import { calendarDefinition } from './provider-definitions/calendar.js'
 import { gmailDefinition } from './provider-definitions/gmail.js'
 import { gmailReadWriteSetup } from './provider-definitions/gmail-read-write.js'
-import { googleCalendarMcpSetup } from './provider-definitions/google-workspace.js'
+import { googleWorkspaceDefinitions } from './provider-definitions/google-workspace.js'
 import { nativeMcpDefinitions } from './provider-definitions/native-mcp.js'
 import { notionDefinition } from './provider-definitions/notion.js'
 import { railwayDefinition } from './provider-definitions/railway.js'
@@ -29,23 +29,20 @@ const workspaceDefinitions = catalogSeed.definitions.map((provider) => {
   if (provider.providerId === 'gmail') {
     return { ...provider, setups: [...provider.setups, gmailReadWriteSetup] }
   }
-  if (provider.providerId === 'calendar') {
-    return { ...provider, setups: [...provider.setups, googleCalendarMcpSetup] }
-  }
-
   return provider
 })
 
-function workspaceDefaultProvider(provider: ProviderDefinition, managedGoogle: boolean) {
-  if (provider.providerId === 'calendar' && managedGoogle) {
-    return {
-      ...provider,
-      summary: 'List Google calendars and find events with your Google account.',
-      setups: [googleCalendarMcpSetup],
-    }
+const googleProviderIds = new Set(googleWorkspaceDefinitions.map(({ providerId }) => providerId))
+
+function workspaceCatalog(managedGoogle: ReadonlySet<string> | undefined) {
+  if (!managedGoogle) {
+    return workspaceDefinitions
   }
 
-  return provider
+  return [
+    ...workspaceDefinitions.filter(({ providerId }) => !googleProviderIds.has(providerId)),
+    ...googleWorkspaceDefinitions.filter(({ providerId }) => managedGoogle.has(providerId)),
+  ]
 }
 
 export function bundledWorkspaceOpenapi(providerId: string, setupId: string) {
@@ -56,10 +53,12 @@ export function bundledWorkspaceOpenapi(providerId: string, setupId: string) {
   return provider && setup ? { name: provider.name, setup } : null
 }
 
-export function bundledWorkspaceOAuth(providerId: string, setupId: string, managedGoogle = false) {
-  const definitions = providerId === 'calendar' ? catalogSeed.definitions : workspaceDefinitions
-  const definition = definitions.find((item) => item.providerId === providerId)
-  const provider = definition && workspaceDefaultProvider(definition, managedGoogle)
+export function bundledWorkspaceOAuth(
+  providerId: string,
+  setupId: string,
+  managedGoogle?: ReadonlySet<string>,
+) {
+  const provider = workspaceCatalog(managedGoogle).find((item) => item.providerId === providerId)
   const setup = provider?.setups.find((item) => item.id === setupId)
   if (!provider || !setup || setup.authentication.type !== 'oauth-code') {
     return null
@@ -76,22 +75,23 @@ export function bundledWorkspaceProviderId(connection: {
   credentialType: string
   oauthBinding: { appId: string } | null
 }) {
-  const provider = workspaceDefinitions.find(({ name, setups }) =>
-    setups.some(({ target, authentication }) => {
-      const remote = 'url' in target
-      if (
-        connection.adapter !== (remote ? 'remote-mcp' : 'openapi') ||
-        connection.endpoint !== (remote ? target.url : target.baseUrl)
-      ) {
-        return false
-      }
+  const provider = [...workspaceDefinitions, ...googleWorkspaceDefinitions].find(
+    ({ name, setups }) =>
+      setups.some(({ target, authentication }) => {
+        const remote = 'url' in target
+        if (
+          connection.adapter !== (remote ? 'remote-mcp' : 'openapi') ||
+          connection.endpoint !== (remote ? target.url : target.baseUrl)
+        ) {
+          return false
+        }
 
-      if (authentication.type === 'oauth-code') {
-        return connection.oauthBinding?.appId === authentication.setup.appId
-      }
+        if (authentication.type === 'oauth-code') {
+          return connection.oauthBinding?.appId === authentication.setup.appId
+        }
 
-      return connection.providerName === name && connection.credentialType === authentication.type
-    }),
+        return connection.providerName === name && connection.credentialType === authentication.type
+      }),
   )
 
   return provider?.providerId
@@ -130,9 +130,8 @@ function workspacePreset(
   return null
 }
 
-export function bundledWorkspaceApps(managedSlack = false, managedGoogle = false) {
-  return catalogSeed.definitions.map((provider) => {
-    const { providerId, name, summary, setups } = workspaceDefaultProvider(provider, managedGoogle)
+export function bundledWorkspaceApps(managedSlack = false, managedGoogle?: ReadonlySet<string>) {
+  return workspaceCatalog(managedGoogle).map(({ providerId, name, summary, setups }) => {
     const options = setups.map((setup) => ({
       setup,
       preset: workspacePreset(providerId, setup, managedSlack),

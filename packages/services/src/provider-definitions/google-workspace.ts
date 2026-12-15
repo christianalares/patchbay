@@ -5,74 +5,8 @@ import { canonical } from '../catalog-validation.js'
 import type { GoogleOAuthClient } from '../server-configuration.js'
 import { upstreamReconnect } from '../upstream-oauth-secret.js'
 
-export const googleWorkspaceIssuer = 'https://accounts.google.com'
-const calendarEndpoint = 'https://calendarmcp.googleapis.com/mcp/v1self'
-const calendarAppId = 'google-calendar-mcp'
-const calendarTools: ReadonlySet<string> = new Set([
-  'get_event',
-  'list_calendars',
-  'list_events',
-  'search_events',
-])
-const documentation = [
-  {
-    label: 'Google Calendar MCP setup',
-    url: 'https://developers.google.com/workspace/calendar/api/guides/configure-mcp-server',
-  },
-]
-
-export const googleCalendarMcpSetup = {
-  id: 'google-mcp',
-  profile: 'mcp-http-v1',
-  requires: ['mcp-2026-07-28', 'oauth-code-s256'],
-  target: { url: calendarEndpoint, protocolVersion: '2026-07-28' },
-  authentication: {
-    type: 'oauth-code',
-    setup: {
-      appId: calendarAppId,
-      issuer: googleWorkspaceIssuer,
-      metadataEndpoint: `${googleWorkspaceIssuer}/.well-known/openid-configuration`,
-      authorizationEndpoint: `${googleWorkspaceIssuer}/o/oauth2/v2/auth`,
-      tokenEndpoint: 'https://oauth2.googleapis.com/token',
-      resource: calendarEndpoint,
-      resourceMetadataEndpoint:
-        'https://calendarmcp.googleapis.com/.well-known/oauth-protected-resource/mcp/v1self',
-      registration: 'preregistered',
-      clientAuthMethod: 'client_secret_post',
-      pkceS256: true,
-      issuerResponseParameterSupported: true,
-      scopes: [
-        'https://www.googleapis.com/auth/calendar.calendarlist.readonly',
-        'https://www.googleapis.com/auth/calendar.events.readonly',
-      ],
-      authorizationParameters: {
-        access_type: 'offline',
-        prompt: 'consent select_account',
-        include_granted_scopes: 'false',
-      },
-      ignoredCallbackParameters: ['authuser', 'scope', 'prompt'],
-    },
-  },
-  guidance: {
-    prerequisites: [
-      {
-        id: 'google-account',
-        text: 'Sign in to Google to list calendars and find events. Google Workspace policies may limit which results are available.',
-        values: [],
-      },
-    ],
-    steps: [],
-    caveats: [],
-    documentation,
-  },
-} satisfies ProviderDefinition['setups'][number]
-
-const calendarBinding = bundledOAuthBindingSchema.parse({
-  appId: calendarAppId,
-  issuer: googleWorkspaceIssuer,
-  resource: calendarEndpoint,
-  setup: catalogOAuthPublicSetup(googleCalendarMcpSetup),
-})
+const issuer = 'https://accounts.google.com'
+const protocolVersion = '2026-07-28'
 
 function authorizationBinding({
   setup: { guidance: _guidance, ...setup },
@@ -81,37 +15,166 @@ function authorizationBinding({
   return canonical({ ...binding, setup })
 }
 
-const calendarAuthorizationBinding = authorizationBinding(calendarBinding)
+function googleWorkspaceProvider(input: {
+  providerId: string
+  name: string
+  api: string
+  summary: string
+  scopes: string[]
+  tools: string[]
+  documentation: string
+}) {
+  const origin = `https://${input.api}mcp.googleapis.com`
+  const endpoint = `${origin}/mcp/v1self`
+  const appId = `google-${input.api}-mcp`
+  const documentation = [{ label: `${input.name} MCP setup`, url: input.documentation }]
+  const setup = {
+    id: 'google-mcp',
+    profile: 'mcp-http-v1',
+    requires: ['mcp-2026-07-28', 'oauth-code-s256'],
+    target: { url: endpoint, protocolVersion },
+    authentication: {
+      type: 'oauth-code',
+      setup: {
+        appId,
+        issuer,
+        metadataEndpoint: `${issuer}/.well-known/openid-configuration`,
+        authorizationEndpoint: `${issuer}/o/oauth2/v2/auth`,
+        tokenEndpoint: 'https://oauth2.googleapis.com/token',
+        resource: endpoint,
+        resourceMetadataEndpoint: `${origin}/.well-known/oauth-protected-resource/mcp/v1self`,
+        registration: 'preregistered',
+        clientAuthMethod: 'client_secret_post',
+        pkceS256: true,
+        issuerResponseParameterSupported: true,
+        scopes: input.scopes.map((scope) => `https://www.googleapis.com/auth/${scope}`),
+        authorizationParameters: {
+          access_type: 'offline',
+          prompt: 'consent select_account',
+          include_granted_scopes: 'false',
+        },
+        ignoredCallbackParameters: ['authuser', 'scope', 'prompt'],
+      },
+    },
+    guidance: {
+      prerequisites: [
+        {
+          id: 'google-account',
+          text: 'Sign in with the intended Google account. Clients you grant access can receive Google data from this Connection. Google Workspace policies may limit some results.',
+          values: [],
+        },
+      ],
+      steps: [],
+      caveats: [],
+      documentation,
+    },
+  } satisfies ProviderDefinition['setups'][number]
+  const definition: ProviderDefinition = {
+    schemaVersion: 1,
+    providerId: input.providerId,
+    name: input.name,
+    summary: input.summary,
+    revision: 1,
+    documentation,
+    setups: [setup],
+  }
+  const binding = bundledOAuthBindingSchema.parse({
+    appId,
+    issuer,
+    resource: endpoint,
+    setup: catalogOAuthPublicSetup(setup),
+  })
+  const tools: ReadonlySet<string> = new Set(input.tools)
 
-type OAuthConnection = {
+  return { definition, binding, endpoint, appId, tools }
+}
+
+const profiles = [
+  googleWorkspaceProvider({
+    providerId: 'calendar',
+    name: 'Calendar',
+    api: 'calendar',
+    summary: 'List Google calendars and find events with your Google account.',
+    scopes: ['calendar.calendarlist.readonly', 'calendar.events.readonly'],
+    tools: ['get_event', 'list_calendars', 'list_events', 'search_events'],
+    documentation:
+      'https://developers.google.com/workspace/calendar/api/guides/configure-mcp-server',
+  }),
+  googleWorkspaceProvider({
+    providerId: 'gmail',
+    name: 'Gmail',
+    api: 'gmail',
+    summary: 'Search Gmail conversations, read messages, and list labels.',
+    scopes: ['gmail.readonly'],
+    tools: ['get_message', 'get_thread', 'list_labels', 'search_threads'],
+    documentation: 'https://developers.google.com/workspace/gmail/api/guides/configure-mcp-server',
+  }),
+  googleWorkspaceProvider({
+    providerId: 'google-drive',
+    name: 'Google Drive',
+    api: 'drive',
+    summary: 'Find Google Drive files and read their metadata and contents.',
+    scopes: ['drive.readonly'],
+    tools: ['get_file_metadata', 'read_file_content', 'search_files'],
+    documentation: 'https://developers.google.com/workspace/drive/api/guides/configure-mcp-server',
+  }),
+  googleWorkspaceProvider({
+    providerId: 'google-docs',
+    name: 'Google Docs',
+    api: 'docs',
+    summary: 'Read Google Docs text and document structure from a document ID.',
+    scopes: ['documents.readonly'],
+    tools: ['read_doc'],
+    documentation: 'https://developers.google.com/workspace/docs/api/guides/configure-mcp-server',
+  }),
+  googleWorkspaceProvider({
+    providerId: 'google-sheets',
+    name: 'Google Sheets',
+    api: 'sheets',
+    summary: 'Read spreadsheet metadata, worksheets, and cell ranges.',
+    scopes: ['spreadsheets.readonly'],
+    tools: ['get_spreadsheet', 'get_values'],
+    documentation: 'https://developers.google.com/workspace/sheets/api/guides/configure-mcp-server',
+  }),
+]
+
+export const googleWorkspaceDefinitions = profiles.map(({ definition }) => definition)
+const recipes = new Map(
+  profiles.map(({ appId, binding, endpoint, tools }) => {
+    return [appId, { binding: authorizationBinding(binding), endpoint, tools }]
+  }),
+)
+
+// Keep previously published authorization bindings recognized when adding new revisions.
+export function googleWorkspaceOAuth(connection: {
   adapter: string
   endpoint: string
   protocolVersion: string
   oauthBinding: BundledOAuthBinding | null
-}
-
-export function googleWorkspaceOAuth(connection: OAuthConnection) {
-  if (connection.oauthBinding?.appId !== calendarAppId) {
+}) {
+  const binding = connection.oauthBinding
+  const recipe = binding && recipes.get(binding.appId)
+  if (!recipe || !binding) {
     return undefined
   }
 
   if (
     connection.adapter !== 'remote-mcp' ||
-    connection.endpoint !== calendarEndpoint ||
-    connection.protocolVersion !== googleCalendarMcpSetup.target.protocolVersion ||
-    authorizationBinding(connection.oauthBinding) !== calendarAuthorizationBinding
+    connection.endpoint !== recipe.endpoint ||
+    connection.protocolVersion !== protocolVersion ||
+    authorizationBinding(binding) !== recipe.binding
   ) {
     throw new OperationError(
       'UPSTREAM_OAUTH_INVALID',
-      'The saved Google connection setup is unsupported.',
+      'The saved Google Connection setup is unsupported.',
     )
   }
 
-  return { tools: calendarTools }
+  return { tools: recipe.tools }
 }
 
 export function googleWorkspaceClientSecret(
-  connection: OAuthConnection,
+  connection: Parameters<typeof googleWorkspaceOAuth>[0],
   configuration: GoogleOAuthClient | undefined,
   clientId: string,
 ) {
@@ -126,16 +189,16 @@ export function googleWorkspaceClientSecret(
   return configuration.clientSecret
 }
 
-export function matchesGoogleCalendarResourceIssuer(
+export function matchesGoogleWorkspaceResourceIssuer(
   endpoint: string,
   resource: string | undefined,
   expectedIssuer: string,
   advertisedIssuer: string,
 ) {
   return (
-    endpoint === calendarEndpoint &&
-    resource === calendarEndpoint &&
-    expectedIssuer === googleWorkspaceIssuer &&
-    advertisedIssuer === `${googleWorkspaceIssuer}/`
+    resource === endpoint &&
+    profiles.some((profile) => profile.endpoint === endpoint) &&
+    expectedIssuer === issuer &&
+    advertisedIssuer === `${issuer}/`
   )
 }

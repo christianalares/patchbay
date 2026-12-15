@@ -101,7 +101,7 @@ export function createPostgresConnections(
   coordinator: ReturnType<typeof createConsumerCoordinator>,
   oauthCredentials: PostgresUpstreamCredentials,
   slackClientId?: string,
-  managedGoogle = false,
+  managedGoogle?: ReadonlySet<string>,
 ) {
   const secrets = connectionSecretStore(key, installationId)
   const stopped = new AbortController()
