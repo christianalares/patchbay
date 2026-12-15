@@ -1,11 +1,19 @@
 import type { BundledOAuthBinding, ProviderDefinition } from '@patchbay/contracts'
 import { bundledOAuthBindingSchema, catalogOAuthPublicSetup } from '@patchbay/contracts'
+import { OperationError } from '@patchbay/utils'
 import { canonical } from '../catalog-validation.js'
+import type { GoogleOAuthClient } from '../server-configuration.js'
+import { upstreamReconnect } from '../upstream-oauth-secret.js'
 
 export const googleWorkspaceIssuer = 'https://accounts.google.com'
 const calendarEndpoint = 'https://calendarmcp.googleapis.com/mcp/v1self'
 const calendarAppId = 'google-calendar-mcp'
-const calendarTools = new Set(['get_event', 'list_calendars', 'list_events', 'search_events'])
+const calendarTools: ReadonlySet<string> = new Set([
+  'get_event',
+  'list_calendars',
+  'list_events',
+  'search_events',
+])
 const documentation = [
   {
     label: 'Google Calendar MCP setup',
@@ -75,21 +83,59 @@ function authorizationBinding({
 
 const calendarAuthorizationBinding = authorizationBinding(calendarBinding)
 
-export function googleWorkspaceTools(connection: {
+type OAuthConnection = {
   adapter: string
   endpoint: string
   protocolVersion: string
   oauthBinding: BundledOAuthBinding | null
-}) {
-  if (
-    connection.adapter === 'remote-mcp' &&
-    connection.endpoint === calendarEndpoint &&
-    connection.protocolVersion === googleCalendarMcpSetup.target.protocolVersion &&
-    connection.oauthBinding?.appId === calendarAppId &&
-    authorizationBinding(connection.oauthBinding) === calendarAuthorizationBinding
-  ) {
-    return calendarTools
+}
+
+export function googleWorkspaceOAuth(connection: OAuthConnection) {
+  if (connection.oauthBinding?.appId !== calendarAppId) {
+    return undefined
   }
 
-  return undefined
+  if (
+    connection.adapter !== 'remote-mcp' ||
+    connection.endpoint !== calendarEndpoint ||
+    connection.protocolVersion !== googleCalendarMcpSetup.target.protocolVersion ||
+    authorizationBinding(connection.oauthBinding) !== calendarAuthorizationBinding
+  ) {
+    throw new OperationError(
+      'UPSTREAM_OAUTH_INVALID',
+      'The saved Google connection setup is unsupported.',
+    )
+  }
+
+  return { tools: calendarTools }
+}
+
+export function googleWorkspaceClientSecret(
+  connection: OAuthConnection,
+  configuration: GoogleOAuthClient | undefined,
+  clientId: string,
+) {
+  if (!googleWorkspaceOAuth(connection)) {
+    return undefined
+  }
+
+  if (configuration?.clientId !== clientId) {
+    throw upstreamReconnect()
+  }
+
+  return configuration.clientSecret
+}
+
+export function matchesGoogleCalendarResourceIssuer(
+  endpoint: string,
+  resource: string | undefined,
+  expectedIssuer: string,
+  advertisedIssuer: string,
+) {
+  return (
+    endpoint === calendarEndpoint &&
+    resource === calendarEndpoint &&
+    expectedIssuer === googleWorkspaceIssuer &&
+    advertisedIssuer === `${googleWorkspaceIssuer}/`
+  )
 }

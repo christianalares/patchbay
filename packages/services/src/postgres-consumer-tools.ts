@@ -60,7 +60,7 @@ import {
   postgresUserClientSelectsWorkspace,
 } from './postgres-user-clients.js'
 import { gmailApiBaseUrl, gmailReadWriteAppId } from './provider-definitions/gmail-read-write.js'
-import { googleWorkspaceTools } from './provider-definitions/google-workspace.js'
+import { googleWorkspaceOAuth } from './provider-definitions/google-workspace.js'
 import { discoverRemoteTools } from './remote-mcp.js'
 import { createSkillToolService } from './skill-tools.js'
 import {
@@ -329,7 +329,7 @@ export function createPostgresConsumerTools(
         () => discoverySignal.throwIfAborted(),
         undefined,
         (start) => dispatch(check, start),
-        googleWorkspaceTools(saved),
+        googleWorkspaceOAuth(saved)?.tools,
       )
     })
     if (error) {

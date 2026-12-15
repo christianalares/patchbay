@@ -72,6 +72,7 @@ export async function openPostgresInstallation(
       coordinator,
       key,
       status.installationId,
+      googleOAuthClient,
     )
     const upstreamOAuth = createPostgresUpstreamOAuth(
       database,

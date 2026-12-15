@@ -60,7 +60,7 @@ import {
   postgresOAuthProfile,
 } from './postgres-upstream-credentials.js'
 import { gmailDefinition } from './provider-definitions/gmail.js'
-import { googleWorkspaceTools } from './provider-definitions/google-workspace.js'
+import { googleWorkspaceOAuth } from './provider-definitions/google-workspace.js'
 import { discoverRemoteTools } from './remote-mcp.js'
 import { restoreReviewRequired, workspaceConnectionReviewBinding } from './restore-repairs.js'
 import {
@@ -809,7 +809,7 @@ export function createPostgresConnections(
             () => signal.throwIfAborted(),
             undefined,
             (start) => dispatchUnderConsumerAuthority(coordinator, check, start),
-            googleWorkspaceTools(saved),
+            googleWorkspaceOAuth(saved)?.tools,
           )
 
           return { document: null, tools }

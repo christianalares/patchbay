@@ -69,9 +69,12 @@ export function WorkspaceBundledOAuthManager({ id, attemptId }: { id: string; at
           {proposed.requiredScopesMissing && (
             <p role="alert">Required permissions are missing. Cancel and restart sign-in.</p>
           )}
+          {proposed.unexpectedScopes && !proposed.requiredScopesMissing && (
+            <p role="alert">Google returned different permissions. Cancel and restart sign-in.</p>
+          )}
           <div className="flex flex-wrap gap-2">
             <Button
-              disabled={pending || proposed.requiredScopesMissing}
+              disabled={pending || proposed.requiredScopesMissing || proposed.unexpectedScopes}
               onClick={() =>
                 confirm.mutate(
                   { id, attemptId, revision: saved.revision, confirmUnverifiedAccount: true },

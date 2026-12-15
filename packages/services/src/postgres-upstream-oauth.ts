@@ -37,7 +37,10 @@ import {
   type PostgresUpstreamCredentials,
   postgresGrantBinding,
 } from './postgres-upstream-credentials.js'
-import { googleWorkspaceTools } from './provider-definitions/google-workspace.js'
+import {
+  googleWorkspaceClientSecret,
+  googleWorkspaceOAuth,
+} from './provider-definitions/google-workspace.js'
 import { restoreReviewRequired } from './restore-repairs.js'
 import type { GoogleOAuthClient } from './server-configuration.js'
 import { bindWorkspaceCredentialProvenance } from './shared-connection-credentials.js'
@@ -68,6 +71,13 @@ function authorizationFailed() {
     'UPSTREAM_OAUTH_CALLBACK_FAILED',
     'Start authorization again from this Connection.',
   )
+}
+
+function exactScopes(grant: Grant) {
+  const expected = grant.prepared.setup.scopes
+  const actual = new Set(grant.scopeEvidence)
+
+  return actual.size === expected.length && expected.every((scope) => actual.has(scope))
 }
 
 export function createPostgresUpstreamOAuth(
@@ -147,7 +157,7 @@ export function createPostgresUpstreamOAuth(
     return row
   }
 
-  function preview(row: Attempt, grant: Grant) {
+  function preview(row: Attempt, saved: Saved, grant: Grant) {
     return {
       binding: publicOAuthSetup(grant.prepared.setup),
       attemptId: row.id,
@@ -156,6 +166,7 @@ export function createPostgresUpstreamOAuth(
       account: 'Unverified account' as const,
       resource: grant.providerIdentity?.resource ?? grant.prepared.resource ?? null,
       scopes: grant.scopeEvidence,
+      unexpectedScopes: !!googleWorkspaceOAuth(saved) && !exactScopes(grant),
       requiredScopesMissing:
         grant.scopeEvidence !== null &&
         grant.prepared.setup.scopes.some((scope) => !grant.scopeEvidence?.includes(scope)),
@@ -172,7 +183,7 @@ export function createPostgresUpstreamOAuth(
         const grant = saved.encryptedCredential ? credentials.grant(saved) : null
         const expired = grant?.expiresAt != null && grant.expiresAt <= Date.now()
         const slack = isSlackWebApiOAuth(setup)
-        const managedApp = googleWorkspaceTools(saved)
+        const managedApp = googleWorkspaceOAuth(saved)
           ? 'google'
           : slack && slackClientId
             ? 'slack'
@@ -226,7 +237,7 @@ export function createPostgresUpstreamOAuth(
 
       const bundled = setupFor(saved)
       const slack = isSlackWebApiOAuth(bundled)
-      const google = googleWorkspaceTools(saved)
+      const google = googleWorkspaceOAuth(saved)
       if (google && !googleOAuthClient) {
         throw new OperationError(
           'CONFIG_INVALID',
@@ -264,7 +275,7 @@ export function createPostgresUpstreamOAuth(
           throw authorizationFailed()
         }
       }
-      const prepared = reuse
+      const configured = reuse
         ? { ...existing, callback }
         : await prepareUpstreamOAuth(
             saved,
@@ -275,6 +286,13 @@ export function createPostgresUpstreamOAuth(
             () => storage.ownershipLost.throwIfAborted(),
             (start) => dispatchUnderConsumerAuthority(coordinator, assertSelected, start),
           )
+      const prepared = google
+        ? preparedSetupSchema.parse({
+            ...configured,
+            setup: { ...configured.setup, clientSecret: undefined },
+            client: { ...configured.client, client_secret: undefined },
+          })
+        : configured
       const state = randomBytes(32).toString('base64url')
       const flowProof = randomBytes(32).toString('base64url')
       const authorization = await startAuthorization(setup.issuer, {
@@ -416,7 +434,10 @@ export function createPostgresUpstreamOAuth(
           codeVerifier,
           redirectUri: prepared.callback,
           ...(prepared.resource ? { resource: prepared.resource } : {}),
-          addClientAuthentication: exactClientAuthentication(prepared),
+          addClientAuthentication: exactClientAuthentication(
+            prepared,
+            googleWorkspaceClientSecret(saved, googleOAuthClient, prepared.client.client_id),
+          ),
           fetchFn: oauthTokenFetch(
             prepared,
             false,
@@ -483,7 +504,7 @@ export function createPostgresUpstreamOAuth(
           secrets.decrypt(`staged:${row.id}`, postgresGrantBinding(saved), row.encrypted),
         )
 
-        return preview(row, grant)
+        return preview(row, saved, grant)
       })
     },
     confirm(authority: PostgresWorkspaceAuthority, flows: Flows, input: unknown) {
@@ -498,8 +519,10 @@ export function createPostgresUpstreamOAuth(
           const grant = grantSchema.parse(
             secrets.decrypt(`staged:${row.id}`, postgresGrantBinding(saved), row.encrypted),
           )
+          const approval = preview(row, saved, grant)
           if (
-            preview(row, grant).requiredScopesMissing ||
+            approval.requiredScopesMissing ||
+            approval.unexpectedScopes ||
             (grant.expiresAt !== null && grant.expiresAt <= Date.now())
           ) {
             throw authorizationFailed()

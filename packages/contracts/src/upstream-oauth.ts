@@ -142,6 +142,7 @@ export const upstreamOAuthPreviewSchema = z.strictObject({
   resource: z.string().nullable(),
   scopes: z.array(z.string()).nullable(),
   requiredScopesMissing: z.boolean(),
+  unexpectedScopes: z.boolean().optional(),
   expiresAt: z.number().nullable(),
   refreshTokenAvailable: z.boolean(),
 })
