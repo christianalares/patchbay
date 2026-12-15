@@ -48,9 +48,20 @@ To make the shared Slack app available, add `<dashboard-origin>/api/upstream/oau
 
 ## Site analytics
 
-Set `VITE_OPENPANEL_CLIENT_ID` on the production `site` service to the public web client ID from [OpenPanel](https://openpanel.dev/docs/sdks/web). Rebuild the site after changing it. The site needs no client secret. Keep secrets out of `VITE_` variables because Vite includes their values in browser code.
+The `site` service preserves `OPENPANEL_CLIENT_ID` and `OPENPANEL_SECRET` in both environments. Only the public web client ID is a Docker build argument. Rebuild the site after changing it. The [OpenPanel Web SDK](https://openpanel.dev/docs/sdks/web) uses the ID alone. Keep the secret out of the build, browser code and `VITE_` variables.
 
-Tracking runs only on `patchbay.dev` with an ID configured. The site sends one page view per document, outbound link clicks and clicks on the demo controls (`try_demo`, `demo_task`, `demo_client`, `demo_skill`). It skips browsers that signal Do Not Track or Global Privacy Control. Leave the ID unset on staging.
+Tracking runs only on the `patchbay.dev` homepage with an ID configured. Local builds, staging, Do Not Track and Global Privacy Control are excluded. The page URL retains only standard campaign parameters. The referrer is limited to its origin. Session recording is off.
+
+| OpenPanel events | How to read them |
+| --- | --- |
+| `screen_view`, `section_view`, `scroll_depth` | One view per document, one per visible section and the furthest quarter reached (25, 50, 75, 100 percent). |
+| `section_link`, `try_demo`, `link_out` | Group by `destination` and `placement` to compare navigation, app, GitHub and Docker guide links. |
+| `receiver_hover`, `cable_hover` | First interaction with the receiver and each cable. No pointer coordinates. |
+| `demo_task`, `demo_picker`, `demo_agent`, `demo_replay` | Selected task, client picker state, chosen agent and replays of the chat example. |
+| `demo_view`, `demo_step` | Tool calls or results, then the specific Connection and tool inspected for each agent and task. |
+| `demo_client`, `demo_permission` | Selected access example and the resulting `enabled` state of each tool for that client. |
+| `demo_skill`, `skill_turn`, `skill_sync_replay` | Skill selected from the list, page turns by corner and gesture, and replays of the sync example. |
+| `faq_open`, `faq_close` | Group by `question` to compare individual answers. |
 
 ## Deploy and verify
 

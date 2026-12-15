@@ -32,7 +32,7 @@
       "outputs": ["dist/**"]
     },
     "@patchbay/site#build": {
-      "env": ["VITE_OPENPANEL_CLIENT_ID"],
+      "env": ["OPENPANEL_CLIENT_ID"],
       "outputs": ["dist/**", ".output/**"]
     },
     "typecheck": {

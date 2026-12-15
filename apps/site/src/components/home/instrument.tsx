@@ -12,7 +12,12 @@ export function Instrument() {
 
   return (
     <div className="pb-studio pb-width">
-      <section className="pb-intro" aria-labelledby="headline" data-sc-act="flow">
+      <section
+        className="pb-intro"
+        aria-labelledby="headline"
+        data-section="hero"
+        data-sc-act="flow"
+      >
         <div data-sc-copy="">
           <h1 id="headline">
             All your tools.
@@ -32,7 +37,13 @@ export function Instrument() {
         </div>
         <Receiver channel={channel} pulse={run} />
       </section>
-      <section className="pb-demo" id="routing" aria-labelledby="routing-title" data-sc-act="flow">
+      <section
+        className="pb-demo"
+        id="routing"
+        data-section="routing"
+        aria-labelledby="routing-title"
+        data-sc-act="flow"
+      >
         <div className="pb-demo-copy" data-sc-copy="">
           <h2 id="routing-title">
             One chat. <br />
