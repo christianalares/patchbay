@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { PatchbayMark } from '../brand'
+import { track } from './analytics'
 import { ClientPicker } from './client-picker'
 import { ReplayIcon } from './controls'
 import { clients, type Example, type Step } from './examples'
@@ -38,25 +39,36 @@ function Outcome({ step, locked }: { step: Step; locked: boolean }) {
 
 // Read-only clients never discover the unshared write tools. There is
 // no schema lookup or upstream call to show for a missing tool.
-function Inspector({ steps, readOnly }: { steps: readonly Step[]; readOnly: boolean }) {
+function Inspector({ example, client }: { example: Example; client: (typeof clients)[number] }) {
+  const { steps } = example
   const [index, setIndex] = useState(0)
   const step = steps[index]
   if (!step) {
     return null
   }
 
-  const locked = readOnly && step.write
+  const locked = client.readOnly && step.write
   return (
     <div className="pb-inspector">
       <fieldset aria-label="Inspect a step">
-        {steps.map(({ connection, icon, action }, position) => {
+        {steps.map(({ connection, icon, action, tool, write }, position) => {
           return (
             <button
               type="button"
               key={action}
               aria-pressed={position === index}
               aria-label={`${position + 1}. ${connection}, ${action}`}
-              onClick={() => setIndex(position)}
+              onClick={() => {
+                track('demo_step', {
+                  task: example.name,
+                  client: client.name,
+                  step: position + 1,
+                  connection,
+                  tool,
+                  locked: client.readOnly && Boolean(write),
+                })
+                setIndex(position)
+              }}
             >
               <img src={icon} alt="" width="18" height="18" />
             </button>
@@ -121,7 +133,14 @@ function Transcript({
           type="button"
           disabled={disabled}
           aria-expanded={inspecting}
-          onClick={() => setInspecting(!inspecting)}
+          onClick={() => {
+            track('demo_view', {
+              task: example.name,
+              client: client.name,
+              view: inspecting ? 'results' : 'tool_calls',
+            })
+            setInspecting(!inspecting)
+          }}
         >
           <svg
             width="16"
@@ -153,7 +172,7 @@ function Transcript({
             )
           })}
         </ul>
-        {inspecting && <Inspector steps={example.steps} readOnly={client.readOnly} />}
+        {inspecting && <Inspector example={example} client={client} />}
       </div>
       <div className="pb-response" role="status" aria-atomic="true">
         <img src={client.icon} width="22" height="22" alt={client.name} />
@@ -193,6 +212,15 @@ export function Session({
           disabled={disabled}
           selected={selected}
           choose={(index) => {
+            const choice = clients[index]
+            if (choice) {
+              track('demo_agent', {
+                task: example.name,
+                client: choice.name,
+                readOnly: choice.readOnly,
+              })
+            }
+
             select(index)
             replay()
           }}
@@ -202,7 +230,10 @@ export function Session({
           className="pb-replay"
           type="button"
           disabled={disabled}
-          onClick={replay}
+          onClick={() => {
+            track('demo_replay', { task: example.name, client: client.name })
+            replay()
+          }}
           aria-label="Replay example"
         >
           <ReplayIcon />

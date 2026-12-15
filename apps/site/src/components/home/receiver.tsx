@@ -1,4 +1,5 @@
 import { type PointerEvent, useRef, useState } from 'react'
+import { track } from './analytics'
 import device from './assets/receiver.avif'
 import smallDevice from './assets/receiver-small.avif'
 import { NeuralDisplay } from './neural-display'
@@ -84,6 +85,10 @@ function Lead({ channel, pulse }: { channel: Channel; pulse: number }) {
     light.current?.setAttribute('gradientTransform', `translate(${x} ${y})`)
 
     if (event.type === 'pointerenter') {
+      if (touch.id === 0) {
+        track('cable_hover', { cable: channels.indexOf(channel) + 1 })
+      }
+
       const offset = contactOffset(path, y)
       setTouch((previous) => ({ id: previous.id + 1, offset }))
     }
@@ -226,9 +231,20 @@ function reflect(event: PointerEvent<HTMLDivElement>) {
 }
 
 export function Receiver({ channel, pulse }: { channel: number; pulse: number }) {
+  const reflected = useRef(false)
   return (
     <div className="pb-receiver" aria-hidden="true">
-      <div className="pb-machine" onPointerMove={reflect}>
+      <div
+        className="pb-machine"
+        onPointerMove={(event) => {
+          if (!reflected.current && event.pointerType === 'mouse') {
+            reflected.current = true
+            track('receiver_hover', {})
+          }
+
+          reflect(event)
+        }}
+      >
         <img
           src={device}
           srcSet={`${smallDevice} 800w, ${device} 1561w`}

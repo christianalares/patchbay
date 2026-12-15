@@ -5,7 +5,7 @@ const initialLift = 18
 
 type CornerProps = {
   disabled: boolean
-  onTurn: (turn: PaperTurn) => void
+  onTurn: (turn: PaperTurn, gesture: 'drag' | 'click' | 'keyboard') => void
 }
 
 export function PaperCorners({ disabled, onTurn }: CornerProps) {
@@ -67,7 +67,7 @@ export function PaperCorners({ disabled, onTurn }: CornerProps) {
       reset()
       if (travel > initialLift + 5) {
         dragged.current = true
-        onTurn({ corner, travel })
+        onTurn({ corner, travel }, 'drag')
       }
     }
 
@@ -90,7 +90,8 @@ export function PaperCorners({ disabled, onTurn }: CornerProps) {
         onPointerDown={(event) => grab(event, corner)}
         onClick={(event) => {
           if (!dragged.current || event.detail === 0) {
-            onTurn({ corner, travel: event.detail === 0 ? 0 : initialLift })
+            const keyboard = event.detail === 0
+            onTurn({ corner, travel: keyboard ? 0 : initialLift }, keyboard ? 'keyboard' : 'click')
           }
         }}
       />

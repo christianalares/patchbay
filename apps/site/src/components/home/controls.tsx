@@ -11,7 +11,7 @@ export const chapters = [
 
 export function Wordmark() {
   return (
-    <a className="pb-wordmark" href="#top" aria-label="Patchbay home">
+    <a className="pb-wordmark" href="#top" aria-label="Patchbay home" data-track="section_link">
       <PatchbayMark />
       Patchbay
     </a>
@@ -37,7 +37,12 @@ export function Arrow({ outward = false }: { outward?: boolean }) {
 
 export function OpenPatchbay() {
   return (
-    <a className="pb-open" href="https://app.patchbay.dev/login">
+    <a
+      className="pb-open"
+      href="https://app.patchbay.dev/login"
+      data-track="link_out"
+      data-destination="app"
+    >
       Open Patchbay <Arrow outward />
     </a>
   )
@@ -45,7 +50,12 @@ export function OpenPatchbay() {
 
 export function SourceLink() {
   return (
-    <a className="pb-source" href="https://github.com/christianalares/patchbay">
+    <a
+      className="pb-source"
+      href="https://github.com/christianalares/patchbay"
+      data-track="link_out"
+      data-destination="github"
+    >
       <img src={github} width="20" height="20" alt="" />
       GitHub <Arrow outward />
     </a>

@@ -11,6 +11,9 @@ if (!/^\d+$/.test(rawPort) || port < 1 || port > 65535) {
 }
 
 export default defineConfig({
+  define: {
+    'import.meta.env.OPENPANEL_CLIENT_ID': JSON.stringify(process.env.OPENPANEL_CLIENT_ID ?? ''),
+  },
   plugins: [
     tanstackStart(),
     nitro({ compressPublicAssets: true, routeRules: { '/': { prerender: true } } }),

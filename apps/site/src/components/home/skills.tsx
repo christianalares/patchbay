@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { PatchbayMark } from '../brand'
+import { track } from './analytics'
 import { useDemo } from './controls'
 import { PaperCorners } from './paper-corner'
 import { type PaperTurn, turnPaper } from './paper-turn'
@@ -86,6 +87,7 @@ export function Skills() {
     <section
       className="pb-skills pb-width"
       id="skills"
+      data-section="skills"
       aria-labelledby="skills-title"
       data-sc-act="flow"
     >
@@ -164,10 +166,28 @@ export function Skills() {
               </article>
             )
           })}
-          {next && <PaperCorners disabled={!ready} onTurn={(turn) => show(next, turn)} />}
+          {next && (
+            <PaperCorners
+              disabled={!ready}
+              onTurn={(turn, gesture) => {
+                track('skill_turn', { skill: next.name, corner: turn.corner, gesture })
+                show(next, turn)
+              }}
+            />
+          )}
         </div>
         <div ref={screen} className="pb-sync">
-          <SkillSync run={run} ready={ready} replay={replay} />
+          <SkillSync
+            run={run}
+            ready={ready}
+            replay={() => {
+              if (active) {
+                track('skill_sync_replay', { skill: active.name })
+              }
+
+              replay()
+            }}
+          />
         </div>
       </div>
     </section>
