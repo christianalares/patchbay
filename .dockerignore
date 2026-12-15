@@ -6,13 +6,19 @@ node_modules
 **/.turbo
 .patchbay-dev
 .patchbay-dev-postgres
+.patchbay-backups
 **/*.tsbuildinfo
 release
 playwright-report
 **/test-results
 .env
 .env.*
-docs
+docs/*
+!docs/operations/
+docs/operations/*
+!docs/operations/docker.md
+!docs/operations/docker-home.md
+!docs/operations/docker-vps.md
 
 **/tests
 .github

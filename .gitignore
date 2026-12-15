@@ -3,6 +3,7 @@ dist/
 .turbo/
 .patchbay-dev/
 .patchbay-dev-postgres/
+.patchbay-backups/
 .output/
 .env
 .env.*

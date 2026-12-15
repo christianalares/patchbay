@@ -65,9 +65,9 @@ export const homeHead = {
 function Chapters({ label }: { label: string }) {
   return (
     <nav aria-label={label}>
-      {chapters.map(({ href, title }) => {
+      {chapters.map(({ href, title, destination }) => {
         return (
-          <a key={href} href={href} data-track="section_link">
+          <a key={href} href={href} data-track="section_link" data-destination={destination}>
             {title}
           </a>
         )
@@ -126,14 +126,10 @@ const questions = [
       <>
         Yes. You can run the dashboard and MCP endpoint on your own infrastructure with PostgreSQL.
         The{' '}
-        <a
-          href="https://github.com/christianalares/patchbay/blob/main/docs/operations/docker.md"
-          data-track="link_out"
-          data-destination="docker_guide"
-        >
-          Docker guide
+        <a href="/docs" data-track="section_link" data-destination="self_host">
+          self-hosting docs
         </a>{' '}
-        covers installation, setup and recovery.
+        cover installation, setup and recovery.
       </>
     ),
   },
