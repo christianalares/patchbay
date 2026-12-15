@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef } from 'react'
-import { PatchbayMark, stripes } from '../hero-art'
+import { favicon, PatchbayMark } from '../../brand'
 import { ConnectionRouting, GrantExample, watchRouting } from './connection-routing'
 import { LogoReveal } from './logo-reveal'
 import { patchbayDashboard as dashboard, HardwareChapters, HardwareHero } from './patch-hardware'
@@ -10,9 +10,6 @@ import engineCss from './vendor/scrollcraft.css.txt?raw'
 import engineSource from './vendor/scrollcraft.js.txt?raw'
 import './scroll-landing.css'
 import './live-hardware.css'
-
-const mark = stripes.map(({ path }) => `<path d="${path}"/>`).join('')
-const favicon = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="11.5 9.5 76 76" fill="none" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round"><style>path{stroke:#151516}@media(prefers-color-scheme:dark){path{stroke:#f4f4f4}}</style>${mark}</svg>`)}`
 
 export const scrollLandingHead = {
   meta: [

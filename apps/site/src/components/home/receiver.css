@@ -1,0 +1,307 @@
+.pb-receiver {
+  position: relative;
+  z-index: 1;
+  width: 116%;
+  margin-inline: -8%;
+  aspect-ratio: 1561 / 1500;
+}
+
+.pb-machine,
+.pb-leads,
+.pb-signals {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+}
+
+.pb-machine {
+  bottom: auto;
+  aspect-ratio: 1561 / 1008;
+}
+
+.pb-machine::before {
+  content: "";
+  position: absolute;
+  inset: 64% 11% 22%;
+  border-radius: 30%;
+  box-shadow: 0 18px 34px 8px #000b;
+}
+
+.pb-machine img {
+  display: block;
+  width: 100%;
+  height: auto;
+  mask: url("./assets/chassis-mask.svg") center / 100% 100% no-repeat;
+}
+
+.pb-leads,
+.pb-signals {
+  pointer-events: none;
+  height: 100%;
+}
+
+.pb-reflection {
+  position: absolute;
+  inset: 0;
+  mask: url("./assets/lid-mask.svg") center / 100% 100% no-repeat;
+  mix-blend-mode: overlay;
+  overflow: clip;
+}
+
+.pb-reflection span {
+  display: block;
+  height: 100%;
+  background: radial-gradient(ellipse 32% 45%, #fff8f1, transparent 95%);
+  opacity: 0;
+}
+
+.pb-meter {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  inset: 64% 14.5% 26.5% 68%;
+  padding: .8% 1.15%;
+  border-radius: 5% / 12%;
+  box-shadow:
+    inset 0 2px 4px #010102,
+    0 1px 1px #ffffff38;
+  background: linear-gradient(155deg, #100e0e, #1d1714 53%, #0e0b0a);
+  transform: skewX(-1.5deg);
+}
+
+.pb-meter svg {
+  display: block;
+  width: 100%;
+  filter: drop-shadow(0 0 2px #ff7b2244);
+}
+
+.pb-synapse {
+  stroke-dasharray: 0.26 1.5;
+  stroke-dashoffset: 0.3;
+}
+
+.pb-neuron {
+  opacity: 0.36;
+}
+
+.pb-beam {
+  stroke-linecap: round;
+  opacity: 0;
+}
+
+.pb-bloom {
+  stroke: #ff6d1e;
+  stroke-width: 28;
+  stroke-dasharray: 0.072 1.5;
+}
+
+.pb-tail {
+  stroke: #ff923b;
+  stroke-width: 10;
+  stroke-dasharray: 0.052 1.5;
+}
+
+.pb-filament {
+  stroke: #fff3d4;
+  stroke-width: 5;
+  stroke-dasharray: 0.026 1.5;
+}
+
+.pb-contact {
+  opacity: 0;
+  transition: opacity 460ms ease-out;
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .pb-line:hover .pb-contact {
+    opacity: 1;
+    transition-duration: 110ms;
+  }
+}
+
+.pb-travel {
+  opacity: 0;
+  stroke-linecap: round;
+  stroke-dasharray: 0.045 1.1;
+}
+
+/* Follow the three leads past the reading line, in either scroll direction. */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .pb-receiver {
+      view-timeline-name: --receiver;
+      view-timeline-inset: 38% 55%;
+    }
+    .pb-travel {
+      animation: pb-transmit linear both;
+      animation-timeline: --receiver;
+      animation-range: cover 54% cover 94%;
+    }
+  }
+}
+
+.pb-signals :is(path, use) {
+  stroke-linecap: round;
+  stroke: #ff802e;
+  opacity: 0;
+  stroke-width: 22;
+  stroke-dasharray: 0.11 1.2;
+  stroke-dashoffset: 0.12;
+}
+
+.pb-signals :is(path, use) + :is(path, use) {
+  stroke: #ffe3b8;
+  stroke-width: 6;
+  stroke-dasharray: 0.072 1.2;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @media (hover: hover) and (pointer: fine) {
+    .pb-reflection span {
+      transition:
+        opacity 240ms ease-out,
+        transform 180ms ease-out;
+      transform: translate3d(var(--beam-x, 0), var(--beam-y, 0), 0);
+    }
+
+    .pb-machine:hover .pb-reflection span {
+      opacity: 0.82;
+    }
+
+    .pb-machine:hover .pb-neuron {
+      animation-name: pb-thinking;
+    }
+
+    .pb-machine:hover .pb-synapse {
+      animation-name: pb-link-live;
+    }
+  }
+
+  .pb-neuron {
+    animation: pb-fire 1.32s ease-out 3;
+  }
+
+  .pb-synapse {
+    animation: pb-link 1.32s linear 3;
+  }
+
+  .pb-signals .pb-rail path {
+    animation: pb-transmit 1.95s linear both;
+  }
+
+  .pb-signals .pb-rail:nth-of-type(2) path {
+    animation-delay: 0.34s;
+  }
+
+  .pb-signals .pb-rail:nth-of-type(3) path {
+    animation-delay: 0.68s;
+  }
+
+  .pb-call .pb-beam {
+    animation: pb-transmit 1.5s cubic-bezier(0.36, 0.3, 0.64, 0.78) reverse both;
+  }
+
+  .pb-call .pb-return {
+    animation: pb-transmit 1s 1.49s cubic-bezier(0.43, 0.04, 0.62, 0.93) both;
+  }
+
+  .pb-return .pb-bloom {
+    stroke-width: 17;
+  }
+
+  .pb-return .pb-filament {
+    stroke-dasharray: 0.008 0.004 0.01 0.004 0.02 1.5;
+  }
+
+  .pb-split .pb-beam {
+    animation: pb-up 1.12s cubic-bezier(0.21, 0.53, 0.49, 1) both;
+  }
+
+  .pb-split .pb-return {
+    animation: pb-down 520ms ease-out both;
+  }
+}
+
+@keyframes pb-transmit {
+  0% {
+    opacity: 0;
+    stroke-dashoffset: 0.12;
+  }
+  13%,
+  77% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+    stroke-dashoffset: -1;
+  }
+}
+
+/* Start from the inherited dash offset at the exact point of contact. */
+@keyframes pb-up {
+  0% {
+    opacity: 0.9;
+  }
+  75% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    stroke-dashoffset: 0.085;
+  }
+}
+
+@keyframes pb-down {
+  0% {
+    opacity: 1;
+  }
+  65% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+    stroke-dashoffset: -1;
+  }
+}
+
+@keyframes pb-fire {
+  0%,
+  28%,
+  100% {
+    opacity: 0.36;
+  }
+  7% {
+    opacity: 1;
+  }
+}
+
+@keyframes pb-thinking {
+  0%,
+  30%,
+  100% {
+    opacity: 0.36;
+  }
+  8% {
+    opacity: 1;
+  }
+}
+
+@keyframes pb-link {
+  0% {
+    stroke-dashoffset: 0.3;
+  }
+  21%,
+  100% {
+    stroke-dashoffset: -1;
+  }
+}
+
+@keyframes pb-link-live {
+  0% {
+    stroke-dashoffset: 0.3;
+  }
+  22%,
+  100% {
+    stroke-dashoffset: -1;
+  }
+}
