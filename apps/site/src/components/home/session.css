@@ -1,5 +1,4 @@
 .pb-session,
-.pb-replay,
 .pb-route,
 .pb-route button,
 .pb-call-step,
@@ -23,30 +22,6 @@
   color: #bfb9b4;
   font-size: 0.82em;
   font-weight: 450;
-}
-
-.pb-replay,
-.pb-route button {
-  margin-left: auto;
-  margin-right: -5px;
-  min-height: 40px;
-  padding-inline: 5px;
-  color: #c1bbb6;
-  font-size: 0.86em;
-  font-weight: 470;
-}
-
-.pb-replay:hover,
-.pb-route button:hover {
-  color: var(--accent);
-}
-
-.pb-replay svg {
-  transition: transform 370ms var(--ease);
-}
-
-.pb-replay:where(:active) svg {
-  transform: rotate(-120deg);
 }
 
 .pb-message {
@@ -85,8 +60,17 @@
 }
 
 .pb-route button {
+  margin-left: auto;
+  margin-right: -5px;
+  min-height: 40px;
+  padding-inline: 5px;
   color: #ffc294;
   font-size: max(12px, 0.87em);
+  font-weight: 470;
+}
+
+.pb-route button:hover {
+  color: var(--accent);
 }
 
 .pb-route-label {
@@ -346,7 +330,6 @@
 
   .pb-call-step::before,
   .pb-activity ul::before,
-  .pb-replay svg,
   .pb-route button svg {
     display: none;
   }

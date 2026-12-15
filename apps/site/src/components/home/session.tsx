@@ -2,7 +2,6 @@ import { useState } from 'react'
 import { PatchbayMark } from '../brand'
 import { track } from './analytics'
 import { ClientPicker } from './client-picker'
-import { ReplayIcon } from './controls'
 import { clients, type Example, type Step } from './examples'
 import './session.css'
 
@@ -226,19 +225,6 @@ export function Session({
           }}
         />
         {client.readOnly && <span>Read only</span>}
-        <button
-          className="pb-replay"
-          type="button"
-          disabled={disabled}
-          onClick={() => {
-            track('demo_replay', { task: example.name, client: client.name })
-            replay()
-          }}
-          aria-label="Replay example"
-        >
-          <ReplayIcon />
-          Replay
-        </button>
       </div>
       <Transcript key={run} example={example} client={client} disabled={disabled} />
     </>
