@@ -16,7 +16,11 @@ export default defineConfig({
   },
   plugins: [
     tanstackStart(),
-    nitro({ compressPublicAssets: true, routeRules: { '/': { prerender: true } } }),
+    nitro({
+      plugins: ['./src/share-video.server.ts'],
+      compressPublicAssets: true,
+      routeRules: { '/': { prerender: true } },
+    }),
     react(),
   ],
   server: { host: '127.0.0.1', port, strictPort: true },
