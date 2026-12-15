@@ -1,0 +1,7 @@
+{$PATCHBAY_ORIGIN} {
+	reverse_proxy patchbay:7331
+}
+
+{$PATCHBAY_MCP_ORIGIN} {
+	reverse_proxy patchbay:4000
+}
