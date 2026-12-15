@@ -9,18 +9,49 @@ import { Question } from './question'
 import { Skills } from './skills'
 import './home.css'
 
+const site = 'https://patchbay.dev/'
+const title = 'Patchbay · One MCP server for your AI agents'
+const description =
+  'Connect apps and MCP servers to Patchbay, choose the tools each AI agent can use, and sync skills across clients.'
+const image = `${site}patchbay.jpg`
+const imageAlt = 'Amber lights on the three brushed-metal strokes of the Patchbay P.'
+const video = `${site}patchbay.mp4`
+
 export const homeHead = {
   meta: [
-    { title: 'Patchbay · One MCP server for your AI agents' },
+    { title },
     { name: 'theme-color', content: '#101011' },
+    { name: 'description', content: description },
+    { property: 'og:type', content: 'website' },
+    { property: 'og:site_name', content: 'Patchbay' },
+    { property: 'og:url', content: site },
+    { property: 'og:title', content: title },
+    { property: 'og:description', content: description },
+    { property: 'og:image', content: image },
+    { property: 'og:image:type', content: 'image/jpeg' },
+    { property: 'og:image:width', content: '1200' },
+    { property: 'og:image:height', content: '630' },
+    { property: 'og:image:alt', content: imageAlt },
+    { property: 'og:video', content: video },
+    { property: 'og:video:secure_url', content: video },
+    { property: 'og:video:type', content: 'video/mp4' },
+    { property: 'og:video:width', content: '1200' },
+    { property: 'og:video:height', content: '630' },
     {
-      name: 'description',
+      property: 'og:video:alt',
       content:
-        'Connect apps and MCP servers to Patchbay, choose the tools each AI agent can use, and sync skills across clients.',
+        'Amber lights travel along the three strokes of the Patchbay P as the metal shimmers.',
     },
+    { name: 'twitter:card', content: 'summary_large_image' },
+    { name: 'twitter:title', content: title },
+    { name: 'twitter:description', content: description },
+    { name: 'twitter:image', content: image },
+    { name: 'twitter:image:alt', content: imageAlt },
   ],
   links: [
+    { rel: 'canonical', href: site },
     { rel: 'icon', href: favicon, type: 'image/svg+xml' },
+    { rel: 'apple-touch-icon', href: '/apple-touch-icon.png', sizes: '180x180' },
     {
       rel: 'preload',
       as: 'font',
