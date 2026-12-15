@@ -55,7 +55,7 @@ Tracking runs only on the `patchbay.dev` homepage with an ID configured. Local b
 | OpenPanel events | How to read them |
 | --- | --- |
 | `screen_view`, `section_view`, `scroll_depth` | One view per document, one per visible section and the furthest quarter reached (25, 50, 75, 100 percent). |
-| `section_link`, `try_demo`, `link_out` | Group by `destination` and `placement` to compare navigation, app, GitHub and Docker guide links. |
+| `section_link`, `try_demo`, `link_out` | Group by `destination` and `placement` to compare navigation, docs, self-hosting, app and GitHub links. |
 | `receiver_hover`, `cable_hover` | First interaction with the receiver and each cable. No pointer coordinates. |
 | `demo_task`, `demo_picker`, `demo_agent`, `demo_replay` | Selected task, client picker state, chosen agent and replays of the chat example. |
 | `demo_view`, `demo_step` | Tool calls or results, then the specific Connection and tool inspected for each agent and task. |
