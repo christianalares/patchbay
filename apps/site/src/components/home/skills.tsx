@@ -177,17 +177,7 @@ export function Skills() {
           )}
         </div>
         <div ref={screen} className="pb-sync">
-          <SkillSync
-            run={run}
-            ready={ready}
-            replay={() => {
-              if (active) {
-                track('skill_sync_replay', { skill: active.name })
-              }
-
-              replay()
-            }}
-          />
+          <SkillSync key={run} />
         </div>
       </div>
     </section>
