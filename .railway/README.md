@@ -46,6 +46,12 @@ Keep `ALLOW_SIGNUP=false` for invitation-only registration. Set `PATCHBAY_APP_OW
 
 To make the shared Slack app available, add `<dashboard-origin>/api/upstream/oauth/callback/slack` to the Slack app's Redirect URLs and set `PATCHBAY_SLACK_CLIENT_ID` in the Patchbay service's variables. Use an app with PKCE and distribution enabled for the Slack workspaces you intend to support. Keep the prior redirect URLs needed by existing Connections. [Slack registration contract](../docs/design/slack-web-api-contract.md#deployment-configured-slack-app)
 
+## Site analytics
+
+Set `VITE_OPENPANEL_CLIENT_ID` on the production `site` service to the public web client ID from [OpenPanel](https://openpanel.dev/docs/sdks/web). Rebuild the site after changing it. The site needs no client secret. Keep secrets out of `VITE_` variables because Vite includes their values in browser code.
+
+Tracking runs only on `patchbay.dev` with an ID configured. The site sends one page view per document, outbound link clicks and clicks on the demo controls (`try_demo`, `demo_task`, `demo_client`, `demo_skill`). It skips browsers that signal Do Not Track or Global Privacy Control. Leave the ID unset on staging.
+
 ## Deploy and verify
 
 Railway builds `site` and `patchbay` from `staging` for staging and from `main` for production. All four services use **Wait for CI**. GitHub Actions runs `Quality` on pushes to both branches, with the full checks on every push to `main`. Apply infrastructure changes through the reviewed plan before merging application changes that depend on them. [GitHub autodeploys](https://docs.railway.com/deployments/github-autodeploys)

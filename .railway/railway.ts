@@ -16,7 +16,7 @@ export default defineRailway((context) => {
     build: { builder: 'DOCKERFILE', dockerfilePath: 'apps/site/Dockerfile' },
     healthcheck: '/',
     replicas: { [region]: 1 },
-    env: { PORT: String(sitePort) },
+    env: { PORT: String(sitePort), VITE_OPENPANEL_CLIENT_ID: preserve() },
   })
 
   const patchbay = service('patchbay', {

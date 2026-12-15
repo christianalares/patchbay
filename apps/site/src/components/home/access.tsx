@@ -150,6 +150,8 @@ export function Access() {
               return (
                 <button
                   key={client.name}
+                  data-track="demo_client"
+                  data-client={client.name}
                   type="button"
                   aria-pressed={client === selected}
                   onClick={() => select(client)}

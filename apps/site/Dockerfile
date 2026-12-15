@@ -2,6 +2,7 @@ FROM node:24.21.0-bookworm-slim@sha256:d6aa754f16b3197301076f047b5def2f02ea1dbbc
 RUN npm install --global pnpm@12.6.0
 WORKDIR /workspace
 COPY . .
+ARG VITE_OPENPANEL_CLIENT_ID
 RUN pnpm --filter @patchbay/site install --frozen-lockfile \
     && pnpm --filter @patchbay/site build
 
