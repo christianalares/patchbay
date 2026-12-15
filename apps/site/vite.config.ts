@@ -11,6 +11,10 @@ if (!/^\d+$/.test(rawPort) || port < 1 || port > 65535) {
 }
 
 export default defineConfig({
-  plugins: [tanstackStart(), nitro(), react()],
+  plugins: [
+    tanstackStart(),
+    nitro({ compressPublicAssets: true, routeRules: { '/': { prerender: true } } }),
+    react(),
+  ],
   server: { host: '127.0.0.1', port, strictPort: true },
 })

@@ -1,14 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router'
-import {
-  ScrollLanding,
-  scrollLandingHead,
-} from '../components/prototype/scroll-craft/scroll-landing'
+import { Home, homeHead } from '../components/home/home'
 
 export const Route = createFileRoute('/')({
-  head: () => scrollLandingHead,
-  component: Site,
+  head: () => homeHead,
+  component: Home,
 })
-
-function Site() {
-  return <ScrollLanding intro={undefined} variant="studio" panelLight="blue" panelGlass="satin" />
-}

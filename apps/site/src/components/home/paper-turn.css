@@ -1,0 +1,182 @@
+.pb-front,
+.pb-paper {
+  position: relative;
+  height: 100%;
+}
+
+.pb-fold,
+.pb-light,
+.pb-shade {
+  display: none;
+}
+
+.pb-pages article[data-flying] {
+  z-index: 4;
+  pointer-events: none;
+  transition: none;
+  transform: none;
+  box-shadow: none;
+}
+
+.pb-pages [aria-hidden="true"]:not([data-flying]) .pb-stamp {
+  visibility: hidden;
+}
+
+[data-flying] .pb-paper {
+  transform-origin: 0 0;
+}
+
+[data-flying="left"] .pb-paper {
+  transform-origin: 100% 0;
+}
+
+[data-flying] .pb-print::after {
+  transition: none;
+  opacity: 0;
+}
+
+[data-flying] .pb-light,
+[data-flying] .pb-shade,
+[data-flying] .pb-fold {
+  display: block;
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  transform-origin: 0 0;
+}
+
+[data-flying] .pb-print {
+  background: none;
+}
+
+/* The lifted edges can bow past the original top and side edges.
+   The animated outline cuts both the print and this larger sheet. */
+[data-flying] .pb-front::before {
+  content: "";
+  position: absolute;
+  inset: -20% 0 0 -20%;
+  background: var(--paper);
+}
+
+[data-flying="left"] .pb-front::before {
+  inset: -20% -20% 0 0;
+  background-position: 100cqw bottom;
+}
+
+[data-flying] .pb-shade {
+  background: linear-gradient(#30291e5c, #30291e43 26%, #30291e19 60%, transparent 88%);
+  mask-image: radial-gradient(ellipse 56% 90% at 50% 0, black 50%, transparent);
+}
+
+[data-flying] .pb-fold {
+  contain: strict;
+  will-change: transform;
+  background: #eeece5 var(--grain);
+}
+
+.pb-fold .pb-print {
+  transform-origin: 0 0;
+  filter: blur(0.7px);
+}
+
+/* The curve turns away from the light at the rim. Only darken the stock. */
+[data-flying] .pb-light {
+  background: linear-gradient(
+    #372e2066,
+    #372e203e 6%,
+    #372e201c 21%,
+    #372e2007 47%,
+    transparent 80%
+  );
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Keep the top sheet on the same pixel grid through pickup. */
+  .pb-pages [data-depth="0"] .pb-paper {
+    will-change: transform;
+  }
+
+  .pb-pages:has([data-flying]) [data-depth="0"]:not([data-flying]) .pb-print::after {
+    background: linear-gradient(135deg, #251e14, #322719 42%, transparent 57%);
+    background-size: 210% 210%;
+    animation: pb-lift 675ms cubic-bezier(0.4, 0, 0.75, 0.5);
+  }
+
+  .pb-pages:has([data-flying="left"]) [data-depth="0"]:not([data-flying]) .pb-print::after {
+    transform: scaleX(-1);
+  }
+
+  .pb-pages [data-depth="3"]:not([data-flying]) {
+    animation: pb-restack 520ms var(--ease);
+  }
+}
+
+@keyframes pb-lift {
+  from {
+    background-position: 0 0;
+    opacity: 0.21;
+  }
+  75% {
+    opacity: 0.18;
+  }
+  to {
+    background-position: 100% 100%;
+    opacity: 0;
+  }
+}
+
+@keyframes pb-restack {
+  from {
+    transform: translateZ(-64px) rotate(-1deg) scale(0.94);
+  }
+}
+
+.pb-pages .pb-corner {
+  position: absolute;
+  z-index: 5;
+  inset: auto 0 0 auto;
+  width: clamp(52px, 15cqw, 76px);
+  aspect-ratio: 1;
+  cursor: grab;
+  touch-action: pan-y pinch-zoom;
+  user-select: none;
+  border-radius: 0 0 4px;
+}
+
+.pb-corner[data-corner="left"] {
+  inset-inline: 0 auto;
+  transform: scaleX(-1);
+}
+
+.pb-pages .pb-corner:active {
+  cursor: grabbing;
+}
+
+/* A small lifted edge is the handle. Hide it as the actual sheet curls. */
+.pb-corner:enabled::before {
+  content: "";
+  position: absolute;
+  inset: auto 0 0 auto;
+  width: 18px;
+  height: 18px;
+  background: var(--grain), linear-gradient(135deg, #eeeae2, #d5d1c7 49%, #a8a397 51%, #dad7cf);
+  box-shadow: -2px -2px 6px #2c23172e;
+  transform-origin: bottom right;
+  border-radius: 2px 0 4px;
+  transition:
+    transform 230ms var(--ease),
+    opacity 180ms ease-out;
+}
+
+.pb-pages:has([data-flying]) .pb-corner::before {
+  opacity: 0;
+  transition: opacity 75ms ease-in;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .pb-corner:hover::before {
+    transform: scale(1.46);
+  }
+}

@@ -1,9 +1,6 @@
-// Geometry from the dashboard's PatchbayLogo.
-export const stripes = [
-  { name: 'outer', path: 'M20 77V30c0-7 5-12 12-12h25c12 0 22 10 22 22S69 62 57 62h-9' },
-  { name: 'middle', path: 'M29 77V31c0-2 2-4 4-4h24a13 13 0 0 1 0 26h-9' },
-  { name: 'inner', path: 'M38 77V36h19a4 4 0 0 1 0 8h-9' },
-] as const
+import { stripes } from '../brand'
+
+export { PatchbayMark, stripes } from '../brand'
 
 // The large rendering needs an inside radius at the tightest elbow.
 export const revealStripes = stripes.map((stripe) => {
@@ -11,24 +8,6 @@ export const revealStripes = stripes.map((stripe) => {
     ? { ...stripe, path: 'M38 77V39.8A3.8 3.8 0 0 1 41.8 36H57a4 4 0 0 1 0 8h-9' }
     : stripe
 })
-
-export function PatchbayMark() {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="11.5 9.5 76 76"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="4.6"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      {stripes.map(({ name, path }) => (
-        <path key={name} d={path} />
-      ))}
-    </svg>
-  )
-}
 
 export function SignalPulse() {
   return (
