@@ -1,5 +1,7 @@
+import { useEffect } from 'react'
 import { favicon, PatchbayMark } from '../brand'
 import { Access } from './access'
+import { startAnalytics } from './analytics'
 import font from './assets/geist-latin.woff2?url'
 import { chapters, OpenPatchbay, SourceLink, Wordmark } from './controls'
 import { Instrument } from './instrument'
@@ -34,7 +36,7 @@ function Chapters({ label }: { label: string }) {
     <nav aria-label={label}>
       {chapters.map(({ href, title }) => {
         return (
-          <a key={href} href={href}>
+          <a key={href} href={href} data-track="section_link">
             {title}
           </a>
         )
@@ -45,7 +47,7 @@ function Chapters({ label }: { label: string }) {
 
 function Navigation() {
   return (
-    <header className="pb-header pb-width">
+    <header className="pb-header pb-width" data-section="header">
       <Wordmark />
       <Chapters label="On this page" />
       <div className="pb-header-actions">
@@ -93,7 +95,11 @@ const questions = [
       <>
         Yes. You can run the dashboard and MCP endpoint on your own infrastructure with PostgreSQL.
         The{' '}
-        <a href="https://github.com/christianalares/patchbay/blob/main/docs/operations/docker.md">
+        <a
+          href="https://github.com/christianalares/patchbay/blob/main/docs/operations/docker.md"
+          data-track="link_out"
+          data-destination="docker_guide"
+        >
           Docker guide
         </a>{' '}
         covers installation, setup and recovery.
@@ -107,6 +113,7 @@ function Questions() {
     <section
       className="pb-faq pb-width"
       id="faq"
+      data-section="faq"
       aria-labelledby="questions-title"
       data-sc-act="flow"
     >
@@ -121,9 +128,11 @@ function Questions() {
 }
 
 export function Home() {
+  useEffect(startAnalytics, [])
+
   return (
     <div className="pb-home" id="top">
-      <a className="pb-skip" href="#main">
+      <a className="pb-skip" href="#main" data-track="section_link" data-section="header">
         Skip to content
       </a>
       <Navigation />
@@ -132,7 +141,12 @@ export function Home() {
         <Access />
         <Skills />
         <Questions />
-        <section className="pb-finale" aria-labelledby="close-title" data-sc-act="flow">
+        <section
+          className="pb-finale"
+          data-section="closing"
+          aria-labelledby="close-title"
+          data-sc-act="flow"
+        >
           <div className="pb-width">
             <PatchbayMark />
             <h2 id="close-title">Ready to patch in?</h2>
@@ -140,7 +154,7 @@ export function Home() {
           </div>
         </section>
       </main>
-      <footer className="pb-footer pb-width">
+      <footer className="pb-footer pb-width" data-section="footer">
         <Wordmark />
         <Chapters label="Footer" />
         <SourceLink />

@@ -46,6 +46,23 @@ Keep `ALLOW_SIGNUP=false` for invitation-only registration. Set `PATCHBAY_APP_OW
 
 To make the shared Slack app available, add `<dashboard-origin>/api/upstream/oauth/callback/slack` to the Slack app's Redirect URLs and set `PATCHBAY_SLACK_CLIENT_ID` in the Patchbay service's variables. Use an app with PKCE and distribution enabled for the Slack workspaces you intend to support. Keep the prior redirect URLs needed by existing Connections. [Slack registration contract](../docs/design/slack-web-api-contract.md#deployment-configured-slack-app)
 
+## Site analytics
+
+The `site` service preserves `OPENPANEL_CLIENT_ID` and `OPENPANEL_SECRET` in both environments. Only the public web client ID is a Docker build argument. Rebuild the site after changing it. The [OpenPanel Web SDK](https://openpanel.dev/docs/sdks/web) uses the ID alone. Keep the secret out of the build, browser code and `VITE_` variables.
+
+Tracking runs only on the `patchbay.dev` homepage with an ID configured. Local builds, staging, Do Not Track and Global Privacy Control are excluded. The page URL retains only standard campaign parameters. The referrer is limited to its origin. Session recording is off.
+
+| OpenPanel events | How to read them |
+| --- | --- |
+| `screen_view`, `section_view`, `scroll_depth` | One view per document, one per visible section and the furthest quarter reached (25, 50, 75, 100 percent). |
+| `section_link`, `try_demo`, `link_out` | Group by `destination` and `placement` to compare navigation, app, GitHub and Docker guide links. |
+| `receiver_hover`, `cable_hover` | First interaction with the receiver and each cable. No pointer coordinates. |
+| `demo_task`, `demo_picker`, `demo_agent`, `demo_replay` | Selected task, client picker state, chosen agent and replays of the chat example. |
+| `demo_view`, `demo_step` | Tool calls or results, then the specific Connection and tool inspected for each agent and task. |
+| `demo_client`, `demo_permission` | Selected access example and the resulting `enabled` state of each tool for that client. |
+| `demo_skill`, `skill_turn`, `skill_sync_replay` | Skill selected from the list, page turns by corner and gesture, and replays of the sync example. |
+| `faq_open`, `faq_close` | Group by `question` to compare individual answers. |
+
 ## Deploy and verify
 
 Railway builds `site` and `patchbay` from `staging` for staging and from `main` for production. All four services use **Wait for CI**. GitHub Actions runs `Quality` on pushes to both branches, with the full checks on every push to `main`. Apply infrastructure changes through the reviewed plan before merging application changes that depend on them. [GitHub autodeploys](https://docs.railway.com/deployments/github-autodeploys)

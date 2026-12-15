@@ -1,4 +1,5 @@
 import { type MouseEvent, type ReactNode, useRef } from 'react'
+import { track } from './analytics'
 
 export function Question({ question, answer }: { question: string; answer: ReactNode }) {
   const panel = useRef<HTMLDivElement>(null)
@@ -7,12 +8,17 @@ export function Question({ question, answer }: { question: string; answer: React
   function toggle(event: MouseEvent<HTMLElement>) {
     const details = event.currentTarget.closest('details')
     const content = panel.current
-    if (!details || !content || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (!details || !content) {
+      return
+    }
+
+    const opening = !details.open || details.hasAttribute('data-closing')
+    track(opening ? 'faq_open' : 'faq_close', { question })
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       return
     }
 
     event.preventDefault()
-    const opening = !details.open || details.hasAttribute('data-closing')
     // Keep the native disclosure open until its exit finishes. When the user
     // reverses direction, resume at the current frame instead of jumping.
     const height = details.open ? content.getBoundingClientRect().height : 0

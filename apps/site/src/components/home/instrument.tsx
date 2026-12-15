@@ -12,7 +12,12 @@ export function Instrument() {
 
   return (
     <div className="pb-studio pb-width">
-      <section className="pb-intro" aria-labelledby="headline" data-sc-act="flow">
+      <section
+        className="pb-intro"
+        aria-labelledby="headline"
+        data-section="hero"
+        data-sc-act="flow"
+      >
         <div data-sc-copy="">
           <h1 id="headline">
             All your tools.
@@ -25,14 +30,20 @@ export function Instrument() {
           </p>
           <div className="pb-actions">
             <OpenPatchbay />
-            <a href="#routing" className="pb-try">
+            <a href="#routing" className="pb-try" data-track="try_demo">
               Try the demo <Arrow />
             </a>
           </div>
         </div>
         <Receiver channel={channel} pulse={run} />
       </section>
-      <section className="pb-demo" id="routing" aria-labelledby="routing-title" data-sc-act="flow">
+      <section
+        className="pb-demo"
+        id="routing"
+        data-section="routing"
+        aria-labelledby="routing-title"
+        data-sc-act="flow"
+      >
         <div className="pb-demo-copy" data-sc-copy="">
           <h2 id="routing-title">
             One chat. <br />
@@ -55,6 +66,8 @@ export function Instrument() {
                 <button
                   type="button"
                   key={name}
+                  data-track="demo_task"
+                  data-task={name}
                   onClick={() => {
                     select(index)
                     replay()
