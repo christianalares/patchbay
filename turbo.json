@@ -32,7 +32,8 @@
       "outputs": ["dist/**"]
     },
     "@patchbay/site#build": {
-      "env": ["OPENPANEL_CLIENT_ID"],
+      "env": ["OPENPANEL_CLIENT_ID", "RAILWAY_GIT_COMMIT_SHA"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/docs/operations/docker*.md"],
       "outputs": ["dist/**", ".output/**"]
     },
     "typecheck": {

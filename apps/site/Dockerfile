@@ -3,6 +3,7 @@ RUN npm install --global pnpm@12.6.0
 WORKDIR /workspace
 COPY . .
 ARG OPENPANEL_CLIENT_ID
+ARG RAILWAY_GIT_COMMIT_SHA
 RUN pnpm --filter @patchbay/site install --frozen-lockfile \
     && pnpm --filter @patchbay/site build
 

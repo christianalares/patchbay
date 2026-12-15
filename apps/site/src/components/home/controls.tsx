@@ -7,6 +7,7 @@ export const chapters = [
   { href: '#access', title: 'Access' },
   { href: '#skills', title: 'Skills' },
   { href: '#faq', title: 'FAQ' },
+  { href: '/docs', title: 'Docs', destination: 'docs' },
 ]
 
 export function Wordmark() {
