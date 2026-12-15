@@ -225,16 +225,25 @@ postgresTest(
       await server.stop()
     })
     await server.ready()
-    for (const [provider, host, scope, name] of [
+    const providers = [
       ['Gmail', 'gmail', 'gmail.readonly', 'get_message'],
       ['Google Drive', 'drive', 'drive.readonly', 'search_files'],
       ['Google Docs', 'docs', 'documents.readonly', 'read_doc'],
       ['Google Sheets', 'sheets', 'spreadsheets.readonly', 'get_values'],
-    ] as const) {
+    ] as const
+    google.resource.controls.scopedTools = Object.fromEntries(
+      providers.map(([, host, , name]) => {
+        return [
+          `Bearer access-${host}-secret-canary`,
+          [{ name, inputSchema: { type: 'object', properties: {} } }],
+        ]
+      }),
+    )
+    const connections: Array<{ provider: string; host: string; name: string; id: string }> = []
+    for (const [provider, host, scope, name] of providers) {
       google.controls.resource = `https://${host}mcp.googleapis.com/mcp/v1self`
       google.controls.scope = `https://www.googleapis.com/auth/${scope}`
       google.controls.account = host
-      google.resource.controls.tools = [{ name, inputSchema: { type: 'object', properties: {} } }]
       await visitWorkspaceAppSetup(page, `${installation.url}${workspace}`, provider)
       await expect(page.getByRole('button', { name: 'Set up OAuth' })).toBeVisible()
       await expect(page.getByRole('radio', { name: 'Read and write' })).toHaveCount(0)
@@ -256,6 +265,29 @@ postgresTest(
       expect(google.resource.calls.at(-1)?.authorization).toBe(
         `Bearer access-${host}-secret-canary`,
       )
+      connections.push({ provider, host, name, id })
+    }
+
+    const client = await personalClient(installation.url, 'Google Workspace client')
+    cleanup.defer(() => client.close())
+    const tokens = await delegate(page, client, app.resource, false, async () => {
+      for (const { provider, name } of connections) {
+        await selectConsentTool(page, provider, name)
+      }
+    })
+    const mcp = await connectMcp(app.resource, tokens.access_token)
+    cleanup.defer(() => mcp.close())
+    for (const { host, name, id } of connections) {
+      const target = await findTool(mcp, id, name)
+      const result = await mcp.callTool({
+        name: 'patchbay.call',
+        arguments: { ...target, arguments: {} },
+      })
+      expect(result.isError).not.toBe(true)
+      expect(google.resource.calls.at(-1)).toMatchObject({
+        method: 'tools/call',
+        authorization: `Bearer access-${host}-secret-canary`,
+      })
     }
   },
 )

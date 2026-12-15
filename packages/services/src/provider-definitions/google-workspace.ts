@@ -7,6 +7,7 @@ import { upstreamReconnect } from '../upstream-oauth-secret.js'
 
 const issuer = 'https://accounts.google.com'
 const protocolVersion = '2026-07-28'
+const managedAppPrefix = 'google-workspace-'
 
 function authorizationBinding({
   setup: { guidance: _guidance, ...setup },
@@ -26,7 +27,7 @@ function googleWorkspaceProvider(input: {
 }) {
   const origin = `https://${input.api}mcp.googleapis.com`
   const endpoint = `${origin}/mcp/v1self`
-  const appId = `google-${input.api}-mcp`
+  const appId = `${managedAppPrefix}${input.api}-read-v1`
   const documentation = [{ label: `${input.name} MCP setup`, url: input.documentation }]
   const setup = {
     id: 'google-mcp',
@@ -145,7 +146,7 @@ const recipes = new Map(
   }),
 )
 
-// Keep previously published authorization bindings recognized when adding new revisions.
+// Keep published recipes with their original app ID, endpoints, scopes and tools.
 export function googleWorkspaceOAuth(connection: {
   adapter: string
   endpoint: string
@@ -153,12 +154,13 @@ export function googleWorkspaceOAuth(connection: {
   oauthBinding: BundledOAuthBinding | null
 }) {
   const binding = connection.oauthBinding
-  const recipe = binding && recipes.get(binding.appId)
-  if (!recipe || !binding) {
+  if (!binding?.appId.startsWith(managedAppPrefix)) {
     return undefined
   }
 
+  const recipe = recipes.get(binding.appId)
   if (
+    !recipe ||
     connection.adapter !== 'remote-mcp' ||
     connection.endpoint !== recipe.endpoint ||
     connection.protocolVersion !== protocolVersion ||
