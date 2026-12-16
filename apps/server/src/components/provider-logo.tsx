@@ -1,37 +1,12 @@
 import { cn } from 'cn'
-import cloudflare from '../assets/providers/cloudflare.svg'
-import github from '../assets/providers/github.svg'
-import gmail from '../assets/providers/gmail.svg'
-import calendar from '../assets/providers/google-calendar.svg'
-import drive from '../assets/providers/google-drive.svg'
-import neon from '../assets/providers/neon.svg'
-import notion from '../assets/providers/notion.svg'
-import outlook from '../assets/providers/outlook.svg'
-import railway from '../assets/providers/railway.svg'
-import slack from '../assets/providers/slack.svg'
-import supabase from '../assets/providers/supabase.svg'
-import trigger from '../assets/providers/trigger.svg'
-import vercel from '../assets/providers/vercel.svg'
-import x from '../assets/providers/x.svg'
 import { Icon } from './icon'
 import { PatchbayLogo } from './patchbay-logo'
 
-const logos = new Map([
-  ['gmail', gmail],
-  ['calendar', calendar],
-  ['notion', notion],
-  ['vercel', vercel],
-  ['github', github],
-  ['supabase', supabase],
-  ['trigger', trigger],
-  ['railway', railway],
-  ['neon', neon],
-  ['slack', slack],
-  ['cloudflare', cloudflare],
-  ['google-drive', drive],
-  ['outlook', outlook],
-  ['x', x],
-])
+const logos = import.meta.glob<string>('../assets/providers/*.{svg,png}', {
+  eager: true,
+  import: 'default',
+  query: '?url',
+})
 
 export function ProviderLogo({
   builtIn = false,
@@ -44,7 +19,8 @@ export function ProviderLogo({
   name?: string | undefined
   className?: string
 }) {
-  const logo = providerId ? logos.get(providerId) : undefined
+  const logoPath = `../assets/providers/${providerId ?? ''}`
+  const logo = logos[`${logoPath}.svg`] ?? logos[`${logoPath}.png`]
   const customIcon = /bank/i.test(name ?? '')
     ? 'bank'
     : /memor/i.test(name ?? '')
