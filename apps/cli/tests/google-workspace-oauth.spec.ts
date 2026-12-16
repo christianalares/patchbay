@@ -225,25 +225,31 @@ postgresTest(
       await server.stop()
     })
     await server.ready()
+
     await page.goto(`${installation.url}/connections/new`)
     const cards = page.getByRole('list', { name: 'Apps', exact: true }).getByRole('listitem')
     await expect(cards.first()).toBeVisible()
     const showMore = page.getByRole('button', { name: /^Show more apps/ })
+
     while (await showMore.isVisible()) {
       await showMore.click()
     }
+
     await expect
       .poll(
-        () =>
-          cards.evaluateAll((items) => {
+        () => {
+          return cards.evaluateAll((items) => {
             return items.flatMap((card) => {
               const logo = card.querySelector('img')
+
               if (logo?.complete && logo.naturalWidth > 0) {
                 return []
               }
+
               return [card.querySelector('a')?.getAttribute('aria-label') ?? card.textContent]
             })
-          }),
+          })
+        },
         { message: 'Every bundled app card has a loaded provider logo' },
       )
       .toEqual([])
