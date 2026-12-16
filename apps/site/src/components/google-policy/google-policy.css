@@ -1,0 +1,50 @@
+.pb-policy {
+  min-height: 100vh;
+}
+
+.pb-policy-content {
+  max-width: 720px;
+  padding-block: clamp(44px, 8vw, 100px);
+}
+
+.pb-policy-content h1 {
+  font-size: clamp(38px, 5vw, 64px);
+  margin-bottom: 24px;
+}
+
+.pb-policy-content h2 {
+  margin-block: 36px 12px;
+  font-size: 24px;
+  letter-spacing: -0.035em;
+}
+
+.pb-policy-content h2 + p {
+  margin-top: 0;
+}
+
+.pb-policy-content :is(p, li) {
+  font-size: 16px;
+  line-height: 1.65;
+  text-wrap: pretty;
+}
+
+.pb-policy-content p + p {
+  margin-top: 12px;
+}
+
+.pb-policy-content ul {
+  margin-block: 12px;
+  padding-left: 1.4em;
+  list-style: disc;
+}
+
+.pb-policy-content li + li {
+  margin-top: 6px;
+}
+
+.pb-policy-content a {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+}

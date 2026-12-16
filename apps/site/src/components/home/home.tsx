@@ -62,7 +62,7 @@ export const homeHead = {
   ],
 }
 
-function Chapters({ label }: { label: string }) {
+function Chapters({ label, showPolicies = false }: { label: string; showPolicies?: boolean }) {
   return (
     <nav aria-label={label}>
       {chapters.map(({ href, title, destination }) => {
@@ -72,6 +72,12 @@ function Chapters({ label }: { label: string }) {
           </a>
         )
       })}
+      {showPolicies && (
+        <>
+          <a href="/privacy">Privacy</a>
+          <a href="/terms">Terms</a>
+        </>
+      )}
     </nav>
   )
 }
@@ -99,6 +105,16 @@ const questions = [
     question: 'Which apps can I connect?',
     answer:
       'Patchbay has setups for GitHub, Slack, Notion, Gmail, Google\u00a0Calendar, Supabase, Neon, Railway, Cloudflare, Vercel and Trigger.dev. You can also add a remote MCP server by URL.',
+  },
+  {
+    question: 'How do Google connections work?',
+    answer: (
+      <>
+        Choose a Google service in Patchbay and review the permissions on Google’s consent screen.
+        You choose which clients can use each Connection and which tools they can call. See the{' '}
+        <a href="/privacy">Google connection privacy policy</a>.
+      </>
+    ),
   },
   {
     question: 'How do I connect my first agent?',
@@ -183,7 +199,7 @@ export function Home() {
       </main>
       <footer className="pb-footer pb-width" data-section="footer">
         <Wordmark />
-        <Chapters label="Footer" />
+        <Chapters label="Footer" showPolicies />
         <SourceLink />
       </footer>
     </div>

@@ -435,6 +435,7 @@ body:has(.pb-home) {
 
   .pb-footer nav {
     order: 1;
+    flex-wrap: wrap;
     flex-basis: 100%;
     justify-content: space-between;
     gap: 8px;
