@@ -1,4 +1,3 @@
-import { gmailReadWriteSetupId } from '@patchbay/contracts'
 import { useMutation } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useState } from 'react'
@@ -23,12 +22,14 @@ export function WorkspaceOAuthSetup({
   setupId,
   prerequisite,
   tokenSetup,
+  writeSetup,
 }: {
   name: string
   providerId: string
   setupId: string
   prerequisite: string
   tokenSetup?: z.input<typeof connectionAppSearch> | undefined
+  writeSetup: { id: string; prerequisite: string } | null
 }) {
   const scope = useConnectionWorkspace()
   const routes = useConnectionRoutes()
@@ -41,7 +42,9 @@ export function WorkspaceOAuthSetup({
       <PageHeader>
         <ConnectionDestination />
         <PageTitle>Connect {name}</PageTitle>
-        <PageDescription>{prerequisite}</PageDescription>
+        <PageDescription>
+          {writeSetup?.id === selectedSetup ? writeSetup.prerequisite : prerequisite}
+        </PageDescription>
       </PageHeader>
       <form
         onSubmit={(event) => {
@@ -66,30 +69,25 @@ export function WorkspaceOAuthSetup({
               disabled={oauth.isPending}
             />
           </Field>
-          {providerId === 'gmail' && setupId === 'rest' && (
+          {writeSetup && (
             <div className="space-y-2">
-              <p id="gmail-access-label" className="text-sm font-medium">
-                Gmail permissions
+              <p id="workspace-oauth-access-label" className="text-sm font-medium">
+                {name} permissions
               </p>
               <RadioGroup
-                aria-labelledby="gmail-access-label"
+                aria-labelledby="workspace-oauth-access-label"
                 className="grid gap-3 sm:grid-cols-2"
                 disabled={oauth.isPending}
                 value={selectedSetup}
                 onValueChange={setSelectedSetup}
               >
-                <RadioChoiceCard id="gmail-access-read" value={setupId} label="Read-only" />
+                <RadioChoiceCard id="workspace-oauth-read" value={setupId} label="Read-only" />
                 <RadioChoiceCard
-                  id="gmail-access-write"
-                  value={gmailReadWriteSetupId}
+                  id="workspace-oauth-write"
+                  value={writeSetup.id}
                   label="Read and write"
                 />
               </RadioGroup>
-              {selectedSetup === gmailReadWriteSetupId && (
-                <p className="text-sm text-muted-foreground">
-                  Search, read, send and archive mail with this Connection.
-                </p>
-              )}
             </div>
           )}
         </FieldGroup>

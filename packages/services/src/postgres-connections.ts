@@ -63,6 +63,7 @@ import { gmailDefinition } from './provider-definitions/gmail.js'
 import { googleWorkspaceOAuth } from './provider-definitions/google-workspace.js'
 import { discoverRemoteTools } from './remote-mcp.js'
 import { restoreReviewRequired, workspaceConnectionReviewBinding } from './restore-repairs.js'
+import type { ManagedGoogleProviders } from './server-configuration.js'
 import {
   bindWorkspaceCredentialProvenance,
   workspaceConnectionPaused,
@@ -101,7 +102,7 @@ export function createPostgresConnections(
   coordinator: ReturnType<typeof createConsumerCoordinator>,
   oauthCredentials: PostgresUpstreamCredentials,
   slackClientId?: string,
-  managedGoogle?: ReadonlySet<string>,
+  managedGoogle?: ManagedGoogleProviders,
 ) {
   const secrets = connectionSecretStore(key, installationId)
   const stopped = new AbortController()
