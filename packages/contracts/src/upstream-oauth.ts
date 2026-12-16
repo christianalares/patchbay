@@ -114,7 +114,7 @@ export const bundledOAuthStatusSchema = z.strictObject({
   connected: z.boolean(),
   hasGrant: z.boolean(),
   needsApp: z.boolean(),
-  managedSlackApp: z.boolean(),
+  managedApp: z.enum(['slack', 'google']).nullable(),
   preregistered: z.boolean(),
   clientSecretRequired: z.boolean(),
   callback: z.url(),
@@ -142,6 +142,7 @@ export const upstreamOAuthPreviewSchema = z.strictObject({
   resource: z.string().nullable(),
   scopes: z.array(z.string()).nullable(),
   requiredScopesMissing: z.boolean(),
+  unexpectedScopes: z.boolean().optional(),
   expiresAt: z.number().nullable(),
   refreshTokenAvailable: z.boolean(),
 })

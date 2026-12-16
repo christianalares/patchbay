@@ -17,6 +17,7 @@ export { restoreInstallation } from './restore.js'
 export {
   allowsCollaborativeOrigin,
   defaultServerPort,
+  readGoogleOAuthClient,
   readServerConfiguration,
   readSlackClientId,
 } from './server-configuration.js'

@@ -13,10 +13,13 @@ import {
   useConnectionRoutes,
   useConnectionWorkspace,
 } from './connection-workspace'
-import { UpcomingApps, upcomingMatches } from './upcoming-apps'
 
 const pageSize = 24
 const bundledAppDetails = new Map<string, { category: string; description: string }>([
+  [
+    'airtable',
+    { category: 'Productivity', description: 'Browse Airtable bases, table schemas, and records.' },
+  ],
   [
     'calendar',
     { category: 'Productivity', description: 'Browse your Google calendars and read events.' },
@@ -40,6 +43,21 @@ const bundledAppDetails = new Map<string, { category: string; description: strin
     { category: 'Communication', description: 'Search your Gmail inbox and read messages.' },
   ],
   [
+    'google-docs',
+    { category: 'Productivity', description: 'Read Google Docs text and document structure.' },
+  ],
+  [
+    'google-drive',
+    { category: 'Productivity', description: 'Find Google Drive files and read their contents.' },
+  ],
+  [
+    'google-sheets',
+    {
+      category: 'Productivity',
+      description: 'Read spreadsheet metadata, worksheets, and cell ranges.',
+    },
+  ],
+  [
     'neon',
     {
       category: 'Developer tools',
@@ -54,6 +72,10 @@ const bundledAppDetails = new Map<string, { category: string; description: strin
     },
   ],
   [
+    'posthog',
+    { category: 'Analytics', description: 'Query PostHog product analytics and project data.' },
+  ],
+  [
     'railway',
     { category: 'Developer tools', description: 'Connect to your Railway projects and services.' },
   ],
@@ -62,6 +84,13 @@ const bundledAppDetails = new Map<string, { category: string; description: strin
     {
       category: 'Communication',
       description: 'Read channels, direct messages, and threads in Slack.',
+    },
+  ],
+  [
+    'stripe',
+    {
+      category: 'Finance',
+      description: 'Connect to Stripe for payments, invoices, and customers.',
     },
   ],
   [
@@ -116,7 +145,6 @@ export function AddConnection({
           .includes(term),
     )
     .sort((a, b) => Number(b.available) - Number(a.available) || a.name.localeCompare(b.name))
-  const upcoming = category === 'All apps' ? upcomingMatches(search) : []
   const custom = chooseWorkspace
     ? linkOptions({ to: '/connections/new/destination', search: { kind: 'mcp' } })
     : routes.mcp()
@@ -275,7 +303,7 @@ export function AddConnection({
           Show more apps ({matches.length - limit} remaining)
         </Button>
       )}
-      {!library.isPending && !library.error && !matches.length && !upcoming.length && (
+      {!library.isPending && !library.error && matches.length === 0 && (
         <p className="rounded-xl border border-dashed p-6 text-sm text-muted-foreground">
           No apps match your search.{' '}
           <Button
@@ -289,7 +317,6 @@ export function AddConnection({
           </Button>
         </p>
       )}
-      <UpcomingApps matches={upcoming} />
       {!scope && (
         <details>
           <summary className="cursor-pointer text-sm text-muted-foreground">Advanced</summary>

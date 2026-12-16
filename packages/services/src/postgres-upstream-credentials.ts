@@ -9,6 +9,8 @@ import {
 } from './consumer-coordinator.js'
 import type { PostgresDatabase } from './postgres-database.js'
 import { connection } from './postgres-schema.js'
+import { googleWorkspaceClientSecret } from './provider-definitions/google-workspace.js'
+import type { GoogleOAuthClient } from './server-configuration.js'
 import { checkedGrant, exactClientAuthentication, grantSchema } from './upstream-oauth-profile.js'
 import {
   type OAuthSecretBinding,
@@ -69,6 +71,7 @@ export function createPostgresUpstreamCredentials(
   coordinator: ReturnType<typeof createConsumerCoordinator>,
   key: Buffer,
   installationId: string,
+  googleOAuthClient?: GoogleOAuthClient,
 ) {
   const secrets = upstreamOAuthSecretStore(key, installationId)
 
@@ -141,7 +144,10 @@ export function createPostgresUpstreamCredentials(
         clientInformation: prepared.client,
         refreshToken,
         ...(prepared.resource ? { resource: prepared.resource } : {}),
-        addClientAuthentication: exactClientAuthentication(prepared),
+        addClientAuthentication: exactClientAuthentication(
+          prepared,
+          googleWorkspaceClientSecret(saved, googleOAuthClient, prepared.client.client_id),
+        ),
         fetchFn: oauthTokenFetch(
           prepared,
           false,

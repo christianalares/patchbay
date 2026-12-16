@@ -9,8 +9,8 @@ Clients, and Activity. Keep the signed-in GitHub profile in the sidebar footer.
 Workspace filters default to all accessible Workspaces and can narrow the view to
 one Workspace. Links from a Workspace open the shared Connections page with that Workspace selected. Show the owning Workspace on
 each Connection and require an eligible destination at creation.
-The app library is a searchable card grid with category filters. Supported apps link directly
-to setup, and unsupported integrations are labeled with their availability.
+The app library is a searchable card grid with category filters. Available Provider Definitions
+link directly to setup.
 Shared members can read the roster. Members and Invitations share a toolbar for
 roles that can issue invitations. Management actions follow the actor’s current role. Clients shows the signed-in User's OAuth
 authorizations for interactive apps and unattended automations. Collaborative Activity shows the most recent 250 provider
@@ -74,9 +74,8 @@ candidates loads.
 
 Use locally bundled category icons for custom bank/data Connections when their
 saved label identifies that category. This is presentation, not verified provider
-identity. App selection distinguishes available definitions from services that
-still need integration work; an unavailable service must not offer a working
-connection action. Prefer official hosted MCP recipes compatible with the accepted
+identity. Show availability for Provider Definitions whose setup depends on installation
+configuration. Prefer official hosted MCP recipes compatible with the accepted
 transport and authentication profiles before adding new REST projections.
 
 ## Tool permissions and credentials

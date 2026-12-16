@@ -71,6 +71,8 @@ jobs:
             test: test:focused collaborative-identity.spec.ts --grep PostgreSQL --fully-parallel --shard 2/2
           - name: PostgreSQL MCP and recovery faults
             test: test:focused postgres-mcp.spec.ts postgres-offboarding.spec.ts postgres-restore-faults.spec.ts --grep PostgreSQL --workers=1
+          - name: Provider Catalog and upstream OAuth
+            test: test:focused google-workspace-oauth.spec.ts bundled-mcp-catalog.spec.ts
           - name: PostgreSQL Personal Skills
             test: test:focused postgres-skills.spec.ts postgres-skill-revision.spec.ts postgres-skill-status.spec.ts postgres-skill-install.spec.ts postgres-skill-delete.spec.ts --workers=1
           - name: Client consent and grants

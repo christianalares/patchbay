@@ -46,6 +46,8 @@ Keep `ALLOW_SIGNUP=false` for invitation-only registration. Set `PATCHBAY_APP_OW
 
 To make the shared Slack app available, add `<dashboard-origin>/api/upstream/oauth/callback/slack` to the Slack app's Redirect URLs and set `PATCHBAY_SLACK_CLIENT_ID` in the Patchbay service's variables. Use an app with PKCE and distribution enabled for the Slack workspaces you intend to support. Keep the prior redirect URLs needed by existing Connections. [Slack registration contract](../docs/design/slack-web-api-contract.md#deployment-configured-slack-app)
 
+For hosted Google Connections, register the environment's exact dashboard origin plus `/api/upstream/oauth/callback/google` on a Google Web OAuth client marked for AI-powered agents. Set `PATCHBAY_GOOGLE_CLIENT_ID` and the private `PATCHBAY_GOOGLE_CLIENT_SECRET` on the Patchbay service in that environment. The default enables Calendar. Set `PATCHBAY_GOOGLE_PROVIDERS` only for products whose API, MCP service, and permissions are enabled and suitable for that environment. [Google Workspace setup](https://developers.google.com/workspace/guides/configure-mcp-servers) · [Patchbay Google setup](../docs/design/provider-routes-contract.md#deployment-configured-google-workspace-app)
+
 ## Site analytics
 
 The `site` service preserves `OPENPANEL_CLIENT_ID` and `OPENPANEL_SECRET` in both environments. Only the public web client ID is a Docker build argument. Rebuild the site after changing it. The [OpenPanel Web SDK](https://openpanel.dev/docs/sdks/web) uses the ID alone. Keep the secret out of the build, browser code and `VITE_` variables.

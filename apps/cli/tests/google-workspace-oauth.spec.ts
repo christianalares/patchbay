@@ -1,0 +1,293 @@
+import { bundledOAuthStatusSchema, connectionIdSchema, failureSchema } from '@patchbay/contracts'
+import { expect } from './installation.js'
+import {
+  connectMcp,
+  delegate,
+  findTool,
+  personalClient,
+  selectConsentTool,
+} from './personal-mcp-fixture.js'
+import { postgresTest } from './postgres-installation.js'
+import { consentWorkspaceOAuth, upstreamOAuthFixture } from './upstream-oauth.js'
+import { workspaceInstallation } from './workspace-installation.js'
+import { visitWorkspaceAppSetup } from './workspace-navigation.js'
+
+postgresTest(
+  'hosted Calendar signs in with the deployment app and grants only its supported reads',
+  async ({ installation, page }) => {
+    await using cleanup = new AsyncDisposableStack()
+    const google = await upstreamOAuthFixture(true, 'https://accounts.google.com')
+    cleanup.defer(() => google.close())
+    const app = await workspaceInstallation(installation)
+    cleanup.defer(() => app.close())
+    const workspace = await app.claim(page)
+    await visitWorkspaceAppSetup(page, `${installation.url}${workspace}`, 'Calendar')
+    await page.getByRole('button', { name: 'Set up OAuth' }).click()
+    await expect(page.getByLabel('OAuth client ID')).toBeVisible()
+    const selfHostedSetup = page.url()
+    await app.stop()
+
+    const endpoint = 'https://calendarmcp.googleapis.com/mcp/v1self'
+    const scopes = [
+      'https://www.googleapis.com/auth/calendar.calendarlist.readonly',
+      'https://www.googleapis.com/auth/calendar.events.readonly',
+    ].join(' ')
+    google.controls.authorizationPath = '/o/oauth2/v2/auth'
+    google.controls.tokenEndpoint = 'https://oauth2.googleapis.com/token'
+    google.controls.resource = endpoint
+    google.controls.resourceIssuer = 'https://accounts.google.com/'
+    google.controls.registrationMode = 'unsupported'
+    google.controls.scope = scopes
+    google.controls.expiresIn = 60
+    google.resource.controls.tools = [
+      {
+        name: 'list_calendars',
+        inputSchema: { type: 'object', properties: {} },
+        outputSchema: {
+          type: 'object',
+          $defs: {
+            Calendar: {
+              type: 'object',
+              required: ['id'],
+              properties: {
+                id: { type: 'string', 'x-google-identifier': true },
+                access: {
+                  type: 'string',
+                  enum: ['reader'],
+                  'x-google-enum-descriptions': ['Read calendar events.'],
+                },
+              },
+            },
+          },
+          properties: {
+            calendars: {
+              type: 'array',
+              items: {
+                $ref: '#/$defs/Calendar',
+                description: 'Subscribed calendar',
+                readOnly: true,
+              },
+            },
+          },
+        },
+      },
+      { name: 'create_event', inputSchema: { type: 'object', properties: {} } },
+    ]
+    google.resource.controls.callResult = {
+      resultType: 'complete',
+      content: [{ type: 'text', text: 'Subscribed calendar' }],
+      structuredContent: { calendars: [{ id: 'fixture-calendar', access: 'reader' }] },
+    }
+
+    const clientId = 'patchbay-calendar-fixture.apps.googleusercontent.com'
+    const clientSecret = 'patchbay-calendar-client-secret-canary'
+    const deployment = {
+      PATCHBAY_TEST_GOOGLE_ORIGIN: google.transportOrigin,
+      PATCHBAY_GOOGLE_CLIENT_ID: clientId,
+      PATCHBAY_GOOGLE_CLIENT_SECRET: clientSecret,
+    }
+    let server = app.launch([], undefined, undefined, deployment)
+    cleanup.defer(async () => {
+      await server.stop()
+    })
+    await server.ready()
+    await page.goto(selfHostedSetup)
+    await expect(page.getByLabel('OAuth client ID')).toBeVisible()
+
+    await visitWorkspaceAppSetup(page, `${installation.url}${workspace}`, 'Calendar')
+    await page.getByLabel('Connection name', { exact: true }).fill('Hosted Calendar')
+    await page.getByRole('button', { name: 'Set up OAuth' }).click()
+    await expect(page.getByRole('button', { name: 'Connect Google', exact: true })).toBeVisible()
+    await expect(page.getByLabel('OAuth client ID')).toHaveCount(0)
+    await expect(page.getByLabel('OAuth client secret')).toHaveCount(0)
+    const authPage = new URL(page.url()).pathname
+    const { id } = connectionIdSchema.parse({ id: authPage.split('/').at(-2) })
+    const authApi = `${installation.url}/api${authPage.replace(/\/authentication$/, '/oauth')}`
+    const status = await page.request.get(authApi)
+    expect(status.ok()).toBe(true)
+    const statusText = await status.text()
+    expect(statusText).not.toContain(clientSecret)
+    const { revision } = bundledOAuthStatusSchema.parse(JSON.parse(statusText))
+    const headers = { Origin: installation.url, 'X-Patchbay-Request': '1' }
+    const manual = await page.request.post(`${authApi}/start`, {
+      headers,
+      data: { revision, clientId: 'provided-by-workspace', clientSecret: 'other-secret' },
+    })
+    const rejectedManual = await manual.json()
+    expect(failureSchema.parse(rejectedManual).error.code).toBe('INPUT_INVALID')
+    expect(google.traffic).toHaveLength(0)
+
+    google.controls.scope = `${scopes} https://www.googleapis.com/auth/calendar.events`
+    await consentWorkspaceOAuth(page, google, async (callback) => {
+      const wrongCallback = await page.request.post(
+        `${installation.url}/api/upstream/oauth/callback/slack/complete`,
+        { headers, data: { query: callback.search } },
+      )
+      const rejectedCallback = await wrongCallback.json()
+      expect(failureSchema.parse(rejectedCallback).error.code).toBe(
+        'UPSTREAM_OAUTH_CALLBACK_FAILED',
+      )
+    })
+    await expect(page.getByRole('alert')).toContainText('Google returned different permissions')
+    await expect(page.getByRole('button', { name: 'Confirm Connection' })).toBeDisabled()
+    await page.getByRole('button', { name: 'Cancel' }).click()
+    await expect(page.getByRole('button', { name: 'Connect Google', exact: true })).toBeVisible()
+    google.controls.scope = scopes
+    await consentWorkspaceOAuth(page, google)
+    const authorization = google.traffic.find(({ path }) => path === '/o/oauth2/v2/auth')
+    const authorizationUrl = new URL(authorization?.url ?? '')
+    expect(authorizationUrl.searchParams.get('scope')).toBe(scopes)
+    expect(authorizationUrl.searchParams.get('access_type')).toBe('offline')
+    expect(authorizationUrl.searchParams.get('include_granted_scopes')).toBe('false')
+    expect(authorizationUrl.searchParams.get('client_id')).toBe(clientId)
+    expect(authorizationUrl.searchParams.get('resource')).toBe(endpoint)
+    expect(authorizationUrl.href).not.toContain(clientSecret)
+    expect(google.callbacks[0]?.origin).toBe(installation.url)
+    expect(google.callbacks[0]?.pathname).toBe('/api/upstream/oauth/callback/google')
+    const tokenRequest = google.traffic.find(({ path }) => path === '/token')
+    expect(tokenRequest?.body.get('client_id')).toBe(clientId)
+    expect(tokenRequest?.body.get('client_secret')).toBe(clientSecret)
+    expect(tokenRequest?.body.get('resource')).toBe(endpoint)
+    expect(google.traffic.some(({ path }) => path === '/register')).toBe(false)
+    await page.getByRole('button', { name: 'Confirm Connection' }).click()
+    await expect(page.getByText('Connected with OAuth')).toBeVisible()
+
+    await server.stop()
+    const rotatedSecret = 'rotated-calendar-client-secret-canary'
+    server = app.launch([], undefined, undefined, {
+      ...deployment,
+      PATCHBAY_GOOGLE_CLIENT_SECRET: rotatedSecret,
+    })
+    await server.ready()
+    await installation.advanceClock(60_000)
+    const observed = await app.probe(page, workspace, id)
+    expect(observed.map(({ name }) => name)).toEqual(['list_calendars'])
+    const refresh = google.traffic.find(({ body }) => body.get('grant_type') === 'refresh_token')
+    expect(refresh?.body.get('client_secret')).toBe(rotatedSecret)
+    expect(refresh?.body.get('resource')).toBe(endpoint)
+
+    const client = await personalClient(installation.url, 'Calendar client')
+    cleanup.defer(() => client.close())
+    const tokens = await delegate(page, client, app.resource, false, async () => {
+      await selectConsentTool(page, 'Hosted Calendar', 'list_calendars')
+    })
+    const mcp = await connectMcp(app.resource, tokens.access_token)
+    cleanup.defer(() => mcp.close())
+    const target = await findTool(mcp, id, 'list_calendars')
+    const result = await mcp.callTool({
+      name: 'patchbay.call',
+      arguments: { ...target, arguments: {} },
+    })
+    expect(result.isError).not.toBe(true)
+    expect(google.resource.calls.at(-1)).toMatchObject({
+      method: 'tools/call',
+      authorization: 'Bearer access-private-rotated-secret-canary',
+    })
+    const callCount = google.resource.calls.filter(({ method }) => method === 'tools/call').length
+    google.resource.controls.callResult = { resultType: 'input_required', inputRequests: {} }
+    await expect(
+      mcp.callTool({ name: 'patchbay.call', arguments: { ...target, arguments: {} } }),
+    ).rejects.toThrow('The upstream returned unsupported task or interaction control.')
+    expect(google.resource.calls.filter(({ method }) => method === 'tools/call')).toHaveLength(
+      callCount + 1,
+    )
+    const serverOutput = await server.output()
+    const output = JSON.stringify(serverOutput)
+    expect(output).not.toContain(clientSecret)
+    expect(output).not.toContain(rotatedSecret)
+  },
+)
+
+postgresTest(
+  'enabled Google Workspace Providers share the deployment app and request their own read scopes',
+  async ({ installation, page }) => {
+    postgresTest.setTimeout(60_000)
+    await using cleanup = new AsyncDisposableStack()
+    const google = await upstreamOAuthFixture(true, 'https://accounts.google.com')
+    cleanup.defer(() => google.close())
+    const app = await workspaceInstallation(installation)
+    cleanup.defer(() => app.close())
+    const workspace = await app.claim(page)
+    await app.stop()
+
+    google.controls.authorizationPath = '/o/oauth2/v2/auth'
+    google.controls.tokenEndpoint = 'https://oauth2.googleapis.com/token'
+    google.controls.resourceIssuer = 'https://accounts.google.com/'
+    google.controls.registrationMode = 'unsupported'
+    const clientId = 'patchbay-google-fixture.apps.googleusercontent.com'
+    const server = app.launch([], undefined, undefined, {
+      PATCHBAY_TEST_GOOGLE_ORIGIN: google.transportOrigin,
+      PATCHBAY_GOOGLE_CLIENT_ID: clientId,
+      PATCHBAY_GOOGLE_CLIENT_SECRET: 'patchbay-workspace-client-secret-canary',
+      PATCHBAY_GOOGLE_PROVIDERS: 'gmail,google-drive,google-docs,google-sheets',
+    })
+    cleanup.defer(async () => {
+      await server.stop()
+    })
+    await server.ready()
+    const providers = [
+      ['Gmail', 'gmail', 'gmail.readonly', 'get_message'],
+      ['Google Drive', 'drive', 'drive.readonly', 'search_files'],
+      ['Google Docs', 'docs', 'documents.readonly', 'read_doc'],
+      ['Google Sheets', 'sheets', 'spreadsheets.readonly', 'get_values'],
+    ] as const
+    google.resource.controls.scopedTools = Object.fromEntries(
+      providers.map(([, host, , name]) => {
+        return [
+          `Bearer access-${host}-secret-canary`,
+          [{ name, inputSchema: { type: 'object', properties: {} } }],
+        ]
+      }),
+    )
+    const connections: Array<{ provider: string; host: string; name: string; id: string }> = []
+    for (const [provider, host, scope, name] of providers) {
+      google.controls.resource = `https://${host}mcp.googleapis.com/mcp/v1self`
+      google.controls.scope = `https://www.googleapis.com/auth/${scope}`
+      google.controls.account = host
+      await visitWorkspaceAppSetup(page, `${installation.url}${workspace}`, provider)
+      await expect(page.getByRole('button', { name: 'Set up OAuth' })).toBeVisible()
+      await expect(page.getByRole('radio', { name: 'Read and write' })).toHaveCount(0)
+      await page.getByRole('button', { name: 'Set up OAuth' }).click()
+      await expect(page.getByRole('button', { name: 'Connect Google', exact: true })).toBeVisible()
+      await consentWorkspaceOAuth(page, google)
+      const auth = google.traffic.filter(({ path }) => path === '/o/oauth2/v2/auth').at(-1)
+      const authorization = new URL(auth?.url ?? '')
+      expect(authorization.searchParams.get('client_id')).toBe(clientId)
+      expect(authorization.searchParams.get('scope')).toBe(google.controls.scope)
+      expect(authorization.searchParams.get('resource')).toBe(google.controls.resource)
+      const { id } = connectionIdSchema.parse({
+        id: new URL(page.url()).pathname.split('/').at(-2),
+      })
+      await page.getByRole('button', { name: 'Confirm Connection' }).click()
+      await expect(page.getByText('Connected with OAuth')).toBeVisible()
+      const tools = await app.probe(page, workspace, id)
+      expect(tools.map((tool) => tool.name)).toEqual([name])
+      expect(google.resource.calls.at(-1)?.authorization).toBe(
+        `Bearer access-${host}-secret-canary`,
+      )
+      connections.push({ provider, host, name, id })
+    }
+
+    const client = await personalClient(installation.url, 'Google Workspace client')
+    cleanup.defer(() => client.close())
+    const tokens = await delegate(page, client, app.resource, false, async () => {
+      for (const { provider, name } of connections) {
+        await selectConsentTool(page, provider, name)
+      }
+    })
+    const mcp = await connectMcp(app.resource, tokens.access_token)
+    cleanup.defer(() => mcp.close())
+    for (const { host, name, id } of connections) {
+      const target = await findTool(mcp, id, name)
+      const result = await mcp.callTool({
+        name: 'patchbay.call',
+        arguments: { ...target, arguments: {} },
+      })
+      expect(result.isError).not.toBe(true)
+      expect(google.resource.calls.at(-1)).toMatchObject({
+        method: 'tools/call',
+        authorization: `Bearer access-${host}-secret-canary`,
+      })
+    }
+  },
+)
