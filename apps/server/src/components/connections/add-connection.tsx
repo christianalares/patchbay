@@ -43,6 +43,14 @@ const bundledAppDetails = new Map<string, { category: string; description: strin
     { category: 'Communication', description: 'Search your Gmail inbox and read messages.' },
   ],
   [
+    'google-chat',
+    { category: 'Communication', description: 'Browse Google Chat spaces and messages.' },
+  ],
+  [
+    'google-contacts',
+    { category: 'Productivity', description: 'Search your contacts and Workspace directory.' },
+  ],
+  [
     'google-docs',
     { category: 'Productivity', description: 'Read Google Docs text and document structure.' },
   ],
@@ -57,6 +65,11 @@ const bundledAppDetails = new Map<string, { category: string; description: strin
       description: 'Read spreadsheet metadata, worksheets, and cell ranges.',
     },
   ],
+  [
+    'google-slides',
+    { category: 'Productivity', description: 'Work with Google Slides presentations.' },
+  ],
+  ['google-tasks', { category: 'Productivity', description: 'Work with tasks and task lists.' }],
   [
     'neon',
     {

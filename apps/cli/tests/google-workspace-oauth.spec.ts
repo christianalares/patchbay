@@ -1,6 +1,7 @@
 import { bundledOAuthStatusSchema, connectionIdSchema, failureSchema } from '@patchbay/contracts'
 import { expect } from './installation.js'
 import {
+  assertToolDenied,
   connectMcp,
   delegate,
   findTool,
@@ -199,6 +200,160 @@ postgresTest(
 )
 
 postgresTest(
+  'hosted Google writes require an opt-in Google grant and a Client tool grant',
+  async ({ installation, page }) => {
+    postgresTest.setTimeout(90_000)
+    await using cleanup = new AsyncDisposableStack()
+    const google = await upstreamOAuthFixture(true, 'https://accounts.google.com')
+    cleanup.defer(() => google.close())
+    const app = await workspaceInstallation(installation)
+    cleanup.defer(() => app.close())
+    const workspace = await app.claim(page)
+    await app.stop()
+
+    const providers = [
+      [
+        'Calendar',
+        'calendar',
+        'calendar',
+        ['calendar.calendarlist.readonly', 'calendar.events'],
+        'list_calendars',
+        'create_event',
+      ],
+      ['Gmail', 'gmail', 'gmail', ['gmail.modify'], 'get_message', 'unlabel_thread'],
+      [
+        'Google Drive',
+        'google-drive',
+        'drive',
+        ['drive.readonly', 'drive.file'],
+        'search_files',
+        'create_file',
+      ],
+      ['Google Docs', 'google-docs', 'docs', ['documents'], 'read_doc', 'update_doc'],
+      ['Google Sheets', 'google-sheets', 'sheets', ['spreadsheets'], 'get_values', 'update_values'],
+      [
+        'Google Slides',
+        'google-slides',
+        'slides',
+        ['presentations'],
+        'read_presentation',
+        'update_presentation',
+      ],
+      ['Google Tasks', 'google-tasks', 'tasks', ['tasks'], 'list_tasks', 'create_task'],
+      [
+        'Google Chat',
+        'google-chat',
+        'chat',
+        [
+          'chat.spaces.readonly',
+          'chat.memberships.readonly',
+          'chat.messages.readonly',
+          'chat.users.readstate',
+          'chat.users.spacesettings',
+        ],
+        'search_messages',
+        'mark_as_read',
+      ],
+    ] as const
+    const enabled = providers.map(([, id]) => id).join(',')
+    google.controls.authorizationPath = '/o/oauth2/v2/auth'
+    google.controls.tokenEndpoint = 'https://oauth2.googleapis.com/token'
+    google.controls.resourceIssuer = 'https://accounts.google.com/'
+    google.controls.registrationMode = 'unsupported'
+    google.resource.controls.scopedTools = Object.fromEntries(
+      providers.map(([, , host, , read, write]) => {
+        return [
+          `Bearer access-${host}-secret-canary`,
+          [read, write, 'unreviewed_write'].map((name) => {
+            return { name, inputSchema: { type: 'object', properties: {} } }
+          }),
+        ]
+      }),
+    )
+    const server = app.launch([], undefined, undefined, {
+      PATCHBAY_TEST_GOOGLE_ORIGIN: google.transportOrigin,
+      PATCHBAY_GOOGLE_CLIENT_ID: 'patchbay-calendar-fixture.apps.googleusercontent.com',
+      PATCHBAY_GOOGLE_CLIENT_SECRET: 'patchbay-calendar-client-secret-canary',
+      PATCHBAY_GOOGLE_PROVIDERS: enabled,
+      PATCHBAY_GOOGLE_WRITE_PROVIDERS: enabled,
+    })
+    cleanup.defer(async () => {
+      await server.stop()
+    })
+    await server.ready()
+
+    const connections: Array<{ provider: string; host: string; write: string; id: string }> = []
+    for (const [provider, , host, scopes, read, write] of providers) {
+      const endpoint = `https://${host}mcp.googleapis.com/mcp/v1self`
+      google.controls.resource = endpoint
+      google.controls.scope = scopes
+        .map((scope) => `https://www.googleapis.com/auth/${scope}`)
+        .join(' ')
+      google.controls.account = host
+
+      await visitWorkspaceAppSetup(page, `${installation.url}${workspace}`, provider)
+      await expect(page.getByRole('radio', { name: 'Read-only', exact: true })).toBeChecked()
+      await page.getByRole('radio', { name: 'Read and write' }).click()
+      await page.getByRole('button', { name: 'Set up OAuth' }).click()
+      await consentWorkspaceOAuth(page, google)
+      const auth = google.traffic.filter(({ path }) => path === '/o/oauth2/v2/auth').at(-1)
+      const authorization = new URL(auth?.url ?? '')
+      expect(authorization.searchParams.get('scope')).toBe(google.controls.scope)
+      expect(authorization.searchParams.get('resource')).toBe(endpoint)
+      const { id } = connectionIdSchema.parse({
+        id: new URL(page.url()).pathname.split('/').at(-2),
+      })
+      await page.getByRole('button', { name: 'Confirm Connection' }).click()
+      await expect(page.getByText('Connected with OAuth')).toBeVisible()
+      const tools = await app.probe(page, workspace, id)
+      expect(tools.map(({ name }) => name).sort()).toEqual([read, write].sort())
+      connections.push({ provider, host, write, id })
+    }
+
+    const client = await personalClient(installation.url, 'Google Workspace write client')
+    cleanup.defer(() => client.close())
+    const tokens = await delegate(page, client, app.resource, false, async () => {
+      for (const { provider, write } of connections) {
+        await selectConsentTool(page, provider, write)
+      }
+    })
+    const mcp = await connectMcp(app.resource, tokens.access_token)
+    cleanup.defer(() => mcp.close())
+    for (const { host, write, id } of connections) {
+      const target = await findTool(mcp, id, write)
+      const result = await mcp.callTool({
+        name: 'patchbay.call',
+        arguments: { ...target, arguments: {} },
+      })
+      expect(result.isError).not.toBe(true)
+      expect(google.resource.calls.at(-1)).toMatchObject({
+        method: 'tools/call',
+        authorization: `Bearer access-${host}-secret-canary`,
+      })
+    }
+
+    const calendar = connections.find(({ host }) => host === 'calendar')
+    if (!calendar) {
+      throw new Error('The Calendar write Connection is missing.')
+    }
+
+    const restrictedClient = await personalClient(installation.url, 'Calendar read client')
+    cleanup.defer(() => restrictedClient.close())
+    const limited = await delegate(page, restrictedClient, app.resource, false, async () => {
+      await selectConsentTool(page, 'Calendar', 'list_calendars')
+    })
+    const restricted = await connectMcp(app.resource, limited.access_token)
+    cleanup.defer(() => restricted.close())
+    const target = await findTool(mcp, calendar.id, calendar.write)
+    const calls = google.resource.calls.filter(({ method }) => method === 'tools/call').length
+    await assertToolDenied(restricted, target)
+    expect(google.resource.calls.filter(({ method }) => method === 'tools/call')).toHaveLength(
+      calls,
+    )
+  },
+)
+
+postgresTest(
   'enabled Google Workspace Providers share the deployment app and request their own read scopes',
   async ({ installation, page }) => {
     postgresTest.setTimeout(60_000)
@@ -219,7 +374,8 @@ postgresTest(
       PATCHBAY_TEST_GOOGLE_ORIGIN: google.transportOrigin,
       PATCHBAY_GOOGLE_CLIENT_ID: clientId,
       PATCHBAY_GOOGLE_CLIENT_SECRET: 'patchbay-workspace-client-secret-canary',
-      PATCHBAY_GOOGLE_PROVIDERS: 'calendar,gmail,google-drive,google-docs,google-sheets',
+      PATCHBAY_GOOGLE_PROVIDERS:
+        'calendar,gmail,google-drive,google-docs,google-sheets,google-slides,google-tasks,google-chat,google-contacts',
     })
     cleanup.defer(async () => {
       await server.stop()
@@ -259,6 +415,20 @@ postgresTest(
       ['Google Drive', 'drive', 'drive.readonly', 'search_files'],
       ['Google Docs', 'docs', 'documents.readonly', 'read_doc'],
       ['Google Sheets', 'sheets', 'spreadsheets.readonly', 'get_values'],
+      ['Google Slides', 'slides', 'presentations.readonly', 'read_presentation'],
+      ['Google Tasks', 'tasks', 'tasks.readonly', 'list_tasks'],
+      [
+        'Google Chat',
+        'chat',
+        'chat.spaces.readonly chat.memberships.readonly chat.messages.readonly',
+        'search_messages',
+      ],
+      [
+        'Google Contacts',
+        'people',
+        'contacts.readonly directory.readonly userinfo.profile',
+        'search_contacts',
+      ],
     ] as const
     google.resource.controls.scopedTools = Object.fromEntries(
       providers.map(([, host, , name]) => {
@@ -270,8 +440,14 @@ postgresTest(
     )
     const connections: Array<{ provider: string; host: string; name: string; id: string }> = []
     for (const [provider, host, scope, name] of providers) {
-      google.controls.resource = `https://${host}mcp.googleapis.com/mcp/v1self`
-      google.controls.scope = `https://www.googleapis.com/auth/${scope}`
+      google.controls.resource =
+        host === 'people'
+          ? 'https://people.googleapis.com/mcp/v1'
+          : `https://${host}mcp.googleapis.com/mcp/v1self`
+      google.controls.scope = scope
+        .split(' ')
+        .map((suffix) => `https://www.googleapis.com/auth/${suffix}`)
+        .join(' ')
       google.controls.account = host
       await visitWorkspaceAppSetup(page, `${installation.url}${workspace}`, provider)
       await expect(page.getByRole('button', { name: 'Set up OAuth' })).toBeVisible()
@@ -294,6 +470,14 @@ postgresTest(
       expect(google.resource.calls.at(-1)?.authorization).toBe(
         `Bearer access-${host}-secret-canary`,
       )
+      if (host === 'people') {
+        expect(google.resource.calls).toContainEqual(
+          expect.objectContaining({
+            method: 'initialize',
+            authorization: 'Bearer access-people-secret-canary',
+          }),
+        )
+      }
       connections.push({ provider, host, name, id })
     }
 

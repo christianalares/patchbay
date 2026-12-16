@@ -8,9 +8,17 @@ const mcpHosts = new Set(['mcp.notion.com', 'custom.example.test'])
 const restOrigin = process.env.PATCHBAY_TEST_NOTION_REST_ORIGIN
 const triggerOrigin = process.env.PATCHBAY_TEST_TRIGGER_ORIGIN
 const googleOrigin = process.env.PATCHBAY_TEST_GOOGLE_ORIGIN
-const googleMcpHosts = ['calendar', 'docs', 'drive', 'gmail', 'sheets'].map((product) => {
-  return `${product}mcp.googleapis.com`
-})
+const googleMcpHosts = [
+  'calendar',
+  'chat',
+  'docs',
+  'drive',
+  'gmail',
+  'sheets',
+  'slides',
+  'tasks',
+].map((product) => `${product}mcp.googleapis.com`)
+googleMcpHosts.push('people.googleapis.com')
 const gmailOrigin = process.env.PATCHBAY_TEST_GMAIL_ORIGIN
 const airtableOrigin = process.env.PATCHBAY_TEST_AIRTABLE_ORIGIN
 const slackOrigin = process.env.PATCHBAY_TEST_SLACK_ORIGIN
@@ -38,11 +46,12 @@ const fixtures = new Map([
 ])
 if (googleOrigin) {
   for (const host of googleMcpHosts) {
+    const path = host === 'people.googleapis.com' ? '/mcp/v1' : '/mcp/v1self'
     fixtures.set(
-      `https://${host}/.well-known/oauth-protected-resource/mcp/v1self`,
+      `https://${host}/.well-known/oauth-protected-resource${path}`,
       new URL('/resource-metadata', googleOrigin),
     )
-    fixtures.set(`https://${host}/mcp/v1self`, new URL('/mcp', googleOrigin))
+    fixtures.set(`https://${host}${path}`, new URL('/mcp', googleOrigin))
   }
 }
 

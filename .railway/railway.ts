@@ -48,6 +48,7 @@ export default defineRailway((context) => {
       PATCHBAY_GOOGLE_CLIENT_ID: preserve(),
       PATCHBAY_GOOGLE_CLIENT_SECRET: preserve(),
       PATCHBAY_GOOGLE_PROVIDERS: preserve(),
+      PATCHBAY_GOOGLE_WRITE_PROVIDERS: preserve(),
       PATCHBAY_DATABASE_URL: preserve(),
       PATCHBAY_GITHUB_CLIENT_ID: preserve(),
       PATCHBAY_GITHUB_CLIENT_SECRET: preserve(),

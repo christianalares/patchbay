@@ -27,3 +27,4 @@ Additional official provider assets:
 The SVGL source repository is [pheralb/svgl](https://github.com/pheralb/svgl).
 Its MIT license is preserved in [LICENSE](LICENSE). Brand marks belong to their
 respective owners. Assets are served locally; dashboard visits do not contact SVGL.
+- The additional Workspace marks are Google's 96px exports for [Chat](https://www.gstatic.com/images/branding/productlogos/chat_2026/v1/web-48dp/logo_chat_2026_color_2x_web_48dp.png), [Contacts](https://www.gstatic.com/images/branding/productlogos/contacts_2026/v1/web-48dp/logo_contacts_2026_color_2x_web_48dp.png), [Slides](https://www.gstatic.com/images/branding/productlogos/slides_2026/v1/web-48dp/logo_slides_2026_color_2x_web_48dp.png), and [Tasks](https://www.gstatic.com/images/branding/productlogos/tasks_2026/v1/web-48dp/logo_tasks_2026_color_2x_web_48dp.png). [Google product branding](https://about.google/brand-resource-center/products-and-services/)
