@@ -75,8 +75,95 @@ function nativeProvider(input: {
   }
 }
 
-// Release-owned recipes checked against official documentation and public OAuth discovery, 2026-10-26.
+function publicMcpOAuth(input: {
+  appId: string
+  issuer: string
+  metadataEndpoint: string
+  resource: string
+  resourceMetadataEndpoint: string
+  authorizationEndpoint: string
+  tokenEndpoint: string
+  registrationEndpoint: string
+  scopes: string[]
+}): Authentication {
+  return {
+    type: 'oauth-code',
+    setup: {
+      ...input,
+      registration: 'dynamic',
+      clientAuthMethod: 'none',
+      pkceS256: true,
+      issuerResponseParameterSupported: false,
+      authorizationParameters: {},
+      ignoredCallbackParameters: [],
+    },
+  }
+}
+
 export const nativeMcpDefinitions = [
+  nativeProvider({
+    id: 'airtable',
+    name: 'Airtable',
+    endpoint: 'https://mcp.airtable.com/mcp',
+    documentation: 'https://support.airtable.com/articles/9897799762-using-the-airtable-mcp-server',
+    summary: 'Browse Airtable bases, table schemas, and records.',
+    prerequisite: 'Sign in to Airtable and choose the bases to share for record and schema reads.',
+    manualTokenPrerequisite:
+      'Create an Airtable personal access token with record and schema read access to the intended bases. Paste the token here.',
+    authentication: publicMcpOAuth({
+      appId: 'airtable-hosted-mcp',
+      issuer: 'https://airtable.com/oauth2/v1',
+      metadataEndpoint: 'https://airtable.com/.well-known/oauth-authorization-server/oauth2/v1',
+      resource: 'https://mcp.airtable.com',
+      resourceMetadataEndpoint: 'https://mcp.airtable.com/.well-known/oauth-protected-resource/mcp',
+      authorizationEndpoint: 'https://airtable.com/oauth2/v1/authorize',
+      tokenEndpoint: 'https://airtable.com/oauth2/v1/token',
+      registrationEndpoint: 'https://airtable.com/oauth2/v1/register',
+      scopes: ['data.records:read', 'schema.bases:read'],
+    }),
+  }),
+  nativeProvider({
+    id: 'posthog',
+    name: 'PostHog',
+    endpoint: 'https://mcp.posthog.com/mcp',
+    documentation: 'https://posthog.com/docs/model-context-protocol',
+    summary: 'Connect PostHog to query product analytics and inspect project data.',
+    prerequisite: 'Sign in to PostHog and approve project and query reads.',
+    manualTokenPrerequisite:
+      'Create a PostHog personal API key using the MCP Server preset. Limit the key to the projects and permissions you want to share.',
+    authentication: publicMcpOAuth({
+      appId: 'posthog-hosted-mcp',
+      issuer: 'https://oauth.posthog.com',
+      metadataEndpoint: 'https://oauth.posthog.com/.well-known/oauth-authorization-server',
+      resource: 'https://mcp.posthog.com/mcp',
+      resourceMetadataEndpoint: 'https://mcp.posthog.com/.well-known/oauth-protected-resource/mcp',
+      authorizationEndpoint: 'https://oauth.posthog.com/oauth/authorize/',
+      tokenEndpoint: 'https://oauth.posthog.com/oauth/token/',
+      registrationEndpoint: 'https://oauth.posthog.com/oauth/register/',
+      scopes: ['project:read', 'query:read'],
+    }),
+  }),
+  nativeProvider({
+    id: 'stripe',
+    name: 'Stripe',
+    endpoint: 'https://mcp.stripe.com/',
+    documentation: 'https://docs.stripe.com/mcp',
+    summary: 'Connect to Stripe for payments, invoices, customers, and account data.',
+    prerequisite: 'Sign in to Stripe and choose the account or sandbox to authorize.',
+    manualTokenPrerequisite:
+      'Create a Stripe agent API key restricted to the resources and permissions you intend to share, then paste it here.',
+    authentication: publicMcpOAuth({
+      appId: 'stripe-hosted-mcp',
+      issuer: 'https://access.stripe.com/mcp',
+      metadataEndpoint: 'https://access.stripe.com/.well-known/oauth-authorization-server/mcp',
+      resource: 'https://mcp.stripe.com',
+      resourceMetadataEndpoint: 'https://mcp.stripe.com/.well-known/oauth-protected-resource',
+      authorizationEndpoint: 'https://access.stripe.com/mcp/oauth2/authorize',
+      tokenEndpoint: 'https://access.stripe.com/mcp/oauth2/token',
+      registrationEndpoint: 'https://access.stripe.com/mcp/oauth2/register',
+      scopes: ['mcp'],
+    }),
+  }),
   nativeProvider({
     id: 'github',
     name: 'GitHub',

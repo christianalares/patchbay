@@ -199,6 +199,7 @@ export async function validateOAuthEndpoints(
 }
 export function exactClientAuthentication(
   prepared: z.infer<typeof preparedSetupSchema>,
+  clientSecret = prepared.client.client_secret,
 ): AddClientAuthentication {
   return (headers, params, tokenUrl) => {
     const { setup, client, metadata } = prepared
@@ -219,13 +220,13 @@ export function exactClientAuthentication(
       return
     }
 
-    if (!client.client_secret) {
+    if (!clientSecret) {
       throw oauthInput()
     }
 
     if (setup.clientAuthMethod === 'client_secret_post') {
       params.set('client_id', client.client_id)
-      params.set('client_secret', client.client_secret)
+      params.set('client_secret', clientSecret)
 
       return
     }
@@ -235,7 +236,7 @@ export function exactClientAuthentication(
     }
     headers.set(
       'Authorization',
-      `Basic ${Buffer.from(`${encode(client.client_id)}:${encode(client.client_secret)}`).toString('base64')}`,
+      `Basic ${Buffer.from(`${encode(client.client_id)}:${encode(clientSecret)}`).toString('base64')}`,
     )
   }
 }

@@ -14,6 +14,7 @@ export async function discoverRemoteTools(
   assertCurrent: () => void,
   discoveryBudget?: DiscoveryBudget,
   handoff?: (start: () => Promise<Response>) => Promise<Response>,
+  allowedTools?: ReadonlySet<string>,
 ) {
   let outboundFailure: OperationError | undefined
   const boundedFetch = createTargetFetch(
@@ -76,7 +77,17 @@ export async function discoverRemoteTools(
 
       if (result.nextCursor === undefined) {
         return prepareTools(
-          list,
+          allowedTools
+            ? list.filter((tool) => {
+                return (
+                  typeof tool === 'object' &&
+                  tool !== null &&
+                  'name' in tool &&
+                  typeof tool.name === 'string' &&
+                  allowedTools.has(tool.name)
+                )
+              })
+            : list,
           targetRevision,
           signal,
           settings.credential.type === 'header'

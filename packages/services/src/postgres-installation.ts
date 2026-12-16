@@ -30,6 +30,7 @@ import { createPostgresSkills } from './postgres-skills.js'
 import { createPostgresUpstreamCredentials } from './postgres-upstream-credentials.js'
 import { createPostgresUpstreamOAuth } from './postgres-upstream-oauth.js'
 import { createPostgresUserClients } from './postgres-user-clients.js'
+import type { GoogleOAuthClient } from './server-configuration.js'
 
 export async function openPostgresInstallation(
   connectionString: string,
@@ -37,6 +38,7 @@ export async function openPostgresInstallation(
   mode: 'initialize' | 'existing',
   role: 'serve' | 'maintenance' = 'maintenance',
   slackClientId?: string,
+  googleOAuthClient?: GoogleOAuthClient,
 ) {
   const shared = role === 'serve'
   let storage: Awaited<ReturnType<typeof openPostgresDatabase>> | undefined
@@ -70,6 +72,7 @@ export async function openPostgresInstallation(
       coordinator,
       key,
       status.installationId,
+      googleOAuthClient,
     )
     const upstreamOAuth = createPostgresUpstreamOAuth(
       database,
@@ -78,6 +81,7 @@ export async function openPostgresInstallation(
       key,
       status.installationId,
       slackClientId,
+      googleOAuthClient,
     )
     const tools = createPostgresConsumerTools(
       database,
@@ -94,6 +98,7 @@ export async function openPostgresInstallation(
       coordinator,
       oauth,
       slackClientId,
+      googleOAuthClient?.providers,
     )
     const memberConnectionGrants = createPostgresMemberGrants(database, coordinator)
     opened = true

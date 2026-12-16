@@ -37,7 +37,8 @@ export function WorkspaceBundledOAuthManager({ id, attemptId }: { id: string; at
     return error ? <p role="alert">{error.message}</p> : <p role="status">Loading OAuth setup…</p>
   }
 
-  const showApp = !saved.managedSlackApp && (saved.needsApp || changeApp)
+  const showApp = !saved.managedApp && (saved.needsApp || changeApp)
+  const signInText = saved.managedApp === 'google' ? 'Connect Google' : 'Sign in with provider'
 
   async function reload() {
     setChangeApp(false)
@@ -68,9 +69,12 @@ export function WorkspaceBundledOAuthManager({ id, attemptId }: { id: string; at
           {proposed.requiredScopesMissing && (
             <p role="alert">Required permissions are missing. Cancel and restart sign-in.</p>
           )}
+          {proposed.unexpectedScopes && !proposed.requiredScopesMissing && (
+            <p role="alert">Google returned different permissions. Cancel and restart sign-in.</p>
+          )}
           <div className="flex flex-wrap gap-2">
             <Button
-              disabled={pending || proposed.requiredScopesMissing}
+              disabled={pending || proposed.requiredScopesMissing || proposed.unexpectedScopes}
               onClick={() =>
                 confirm.mutate(
                   { id, attemptId, revision: saved.revision, confirmUnverifiedAccount: true },
@@ -142,13 +146,15 @@ export function WorkspaceBundledOAuthManager({ id, attemptId }: { id: string; at
                 ? 'Connected with OAuth'
                 : saved.hasGrant
                   ? 'Reconnect to renew provider access.'
-                  : saved.managedSlackApp
+                  : saved.managedApp === 'slack'
                     ? 'Sign in to Slack and choose the workspace to authorize.'
-                    : 'Sign in with the provider to authorize this Connection.'}
+                    : saved.managedApp === 'google'
+                      ? 'Choose the Google account to authorize for this Connection.'
+                      : 'Sign in with the provider to authorize this Connection.'}
             </p>
           )}
           {saved.hasGrant && <ProviderPermissions scopes={saved.scopes} />}
-          {saved.preregistered && !saved.managedSlackApp && (
+          {saved.preregistered && !saved.managedApp && (
             <p className="text-sm">
               {showApp
                 ? 'Register this redirect URI with your provider.'
@@ -195,13 +201,9 @@ export function WorkspaceBundledOAuthManager({ id, attemptId }: { id: string; at
                   (!clientId.trim() || (saved.clientSecretRequired && !clientSecret.trim())))
               }
             >
-              {start.isPending
-                ? 'Starting sign-in…'
-                : saved.hasGrant
-                  ? 'Reconnect'
-                  : 'Sign in with provider'}
+              {start.isPending ? 'Starting sign-in…' : saved.hasGrant ? 'Reconnect' : signInText}
             </Button>
-            {saved.preregistered && !saved.managedSlackApp && !saved.needsApp && (
+            {saved.preregistered && !saved.managedApp && !saved.needsApp && (
               <Button
                 type="button"
                 variant="outline"

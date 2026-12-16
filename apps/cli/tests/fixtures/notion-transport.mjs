@@ -8,7 +8,11 @@ const mcpHosts = new Set(['mcp.notion.com', 'custom.example.test'])
 const restOrigin = process.env.PATCHBAY_TEST_NOTION_REST_ORIGIN
 const triggerOrigin = process.env.PATCHBAY_TEST_TRIGGER_ORIGIN
 const googleOrigin = process.env.PATCHBAY_TEST_GOOGLE_ORIGIN
+const googleMcpHosts = ['calendar', 'docs', 'drive', 'gmail', 'sheets'].map((product) => {
+  return `${product}mcp.googleapis.com`
+})
 const gmailOrigin = process.env.PATCHBAY_TEST_GMAIL_ORIGIN
+const airtableOrigin = process.env.PATCHBAY_TEST_AIRTABLE_ORIGIN
 const slackOrigin = process.env.PATCHBAY_TEST_SLACK_ORIGIN
 const fixtures = new Map([
   [
@@ -17,7 +21,30 @@ const fixtures = new Map([
   ],
   ['https://oauth2.googleapis.com/token', googleOrigin && new URL('/token', googleOrigin)],
   ['https://slack.com/api/oauth.v2.user.access', slackOrigin && new URL('/token', slackOrigin)],
+  [
+    'https://mcp.airtable.com/.well-known/oauth-protected-resource/mcp',
+    airtableOrigin && new URL('/resource-metadata', airtableOrigin),
+  ],
+  [
+    'https://airtable.com/.well-known/oauth-authorization-server/oauth2/v1',
+    airtableOrigin && new URL('/metadata', airtableOrigin),
+  ],
+  ['https://airtable.com/oauth2/v1/token', airtableOrigin && new URL('/token', airtableOrigin)],
+  [
+    'https://airtable.com/oauth2/v1/register',
+    airtableOrigin && new URL('/register', airtableOrigin),
+  ],
+  ['https://mcp.airtable.com/mcp', airtableOrigin && new URL('/mcp', airtableOrigin)],
 ])
+if (googleOrigin) {
+  for (const host of googleMcpHosts) {
+    fixtures.set(
+      `https://${host}/.well-known/oauth-protected-resource/mcp/v1self`,
+      new URL('/resource-metadata', googleOrigin),
+    )
+    fixtures.set(`https://${host}/mcp/v1self`, new URL('/mcp', googleOrigin))
+  }
+}
 
 const cloudflareOrigin = process.env.PATCHBAY_TEST_CLOUDFLARE_ORIGIN
 const teamOrigin = process.env.PATCHBAY_TEST_TEAM_ORIGIN
@@ -40,8 +67,10 @@ dns.lookup = (hostname, options) => {
     mcpHosts.has(hostname) ||
     (restOrigin && hostname === 'api.notion.com') ||
     (triggerOrigin && hostname === 'api.trigger.dev') ||
-    (googleOrigin && ['accounts.google.com', 'oauth2.googleapis.com'].includes(hostname)) ||
+    (googleOrigin &&
+      ['accounts.google.com', 'oauth2.googleapis.com', ...googleMcpHosts].includes(hostname)) ||
     (gmailOrigin && hostname === 'gmail.googleapis.com') ||
+    (airtableOrigin && ['airtable.com', 'mcp.airtable.com'].includes(hostname)) ||
     (slackOrigin && hostname === 'slack.com') ||
     (cloudflareOrigin && hostname === 'mcp.cloudflare.com') ||
     (teamOrigin && hostname === teamHost)

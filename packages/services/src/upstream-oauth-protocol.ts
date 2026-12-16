@@ -3,6 +3,7 @@ import type { UpstreamOAuthSetup } from '@patchbay/contracts'
 import { isOperationError, OperationError, tryCatch } from '@patchbay/utils'
 import { z } from 'zod'
 import { customMcpAppId } from './custom-mcp-oauth.js'
+import { matchesGoogleWorkspaceResourceIssuer } from './provider-definitions/google-workspace.js'
 import {
   clientSchema,
   mcpOAuthResource,
@@ -88,11 +89,15 @@ export async function prepareUpstreamOAuth(
         authorization_servers: z.array(z.string()),
       })
       .parse(value)
+    const listedIssuer = protectedResource.authorization_servers.some((issuer) => {
+      // Google's resource metadata uses a trailing slash that its OpenID issuer omits.
+      return (
+        issuer === setup.issuer ||
+        matchesGoogleWorkspaceResourceIssuer(saved.endpoint, resource, setup.issuer, issuer)
+      )
+    })
 
-    if (
-      protectedResource.resource !== resource ||
-      !protectedResource.authorization_servers.includes(setup.issuer)
-    ) {
+    if (protectedResource.resource !== resource || !listedIssuer) {
       throw oauthInput()
     }
   }
