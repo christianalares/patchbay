@@ -66,6 +66,7 @@ function Screen() {
           providerId={app.providerId}
           setupId={app.setupId}
           prerequisite={preset.prerequisite}
+          writeSetup={app.writeSetup}
           tokenSetup={app.tokenPreset ? { ...search, method: 'token' } : undefined}
         />
       ) : preset.kind === 'openapi' ? (

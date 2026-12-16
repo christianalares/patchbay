@@ -123,6 +123,14 @@ export const gmailReadWriteSetup: ProviderDefinition['setups'][number] = {
   },
   guidance: {
     ...gmailReadOnly.guidance,
+    prerequisites: [
+      ...gmailReadOnly.guidance.prerequisites,
+      {
+        id: 'gmail-write-access',
+        text: 'Search, read, send and archive mail with this Connection.',
+        values: [],
+      },
+    ],
     steps: [
       {
         id: 'connect-gmail',

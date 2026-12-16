@@ -2,13 +2,17 @@ import { catalogOAuthPublicSetup, type ProviderDefinition } from '@patchbay/cont
 import { calendarDefinition } from './provider-definitions/calendar.js'
 import { gmailDefinition } from './provider-definitions/gmail.js'
 import { gmailReadWriteSetup } from './provider-definitions/gmail-read-write.js'
-import { googleWorkspaceDefinitions } from './provider-definitions/google-workspace.js'
+import {
+  googleWorkspaceDefinitions,
+  googleWorkspaceWriteSetupId,
+} from './provider-definitions/google-workspace.js'
 import { nativeMcpDefinitions } from './provider-definitions/native-mcp.js'
 import { notionDefinition } from './provider-definitions/notion.js'
 import { railwayDefinition } from './provider-definitions/railway.js'
 import { slackDefinition } from './provider-definitions/slack.js'
 import { triggerDefinition } from './provider-definitions/trigger.js'
 import { vercelDefinition } from './provider-definitions/vercel.js'
+import type { ManagedGoogleProviders } from './server-configuration.js'
 
 // Release-owned data; each definition passes the ordinary bounded catalog adapter.
 export const catalogSeed = {
@@ -34,14 +38,23 @@ const workspaceDefinitions = catalogSeed.definitions.map((provider) => {
 
 const googleProviderIds = new Set(googleWorkspaceDefinitions.map(({ providerId }) => providerId))
 
-function workspaceCatalog(managedGoogle: ReadonlySet<string> | undefined) {
+function workspaceCatalog(managedGoogle: ManagedGoogleProviders | undefined) {
   if (!managedGoogle) {
     return workspaceDefinitions
   }
 
   return [
     ...workspaceDefinitions.filter(({ providerId }) => !googleProviderIds.has(providerId)),
-    ...googleWorkspaceDefinitions.filter(({ providerId }) => managedGoogle.has(providerId)),
+    ...googleWorkspaceDefinitions
+      .filter(({ providerId }) => managedGoogle.providers.has(providerId))
+      .map((provider) => {
+        return managedGoogle.writeProviders.has(provider.providerId)
+          ? provider
+          : {
+              ...provider,
+              setups: provider.setups.filter(({ id }) => id !== googleWorkspaceWriteSetupId),
+            }
+      }),
   ]
 }
 
@@ -56,7 +69,7 @@ export function bundledWorkspaceOpenapi(providerId: string, setupId: string) {
 export function bundledWorkspaceOAuth(
   providerId: string,
   setupId: string,
-  managedGoogle?: ReadonlySet<string>,
+  managedGoogle?: ManagedGoogleProviders,
 ) {
   const provider = workspaceCatalog(managedGoogle).find((item) => item.providerId === providerId)
   const setup = provider?.setups.find((item) => item.id === setupId)
@@ -130,7 +143,7 @@ function workspacePreset(
   return null
 }
 
-export function bundledWorkspaceApps(managedSlack = false, managedGoogle?: ReadonlySet<string>) {
+export function bundledWorkspaceApps(managedSlack = false, managedGoogle?: ManagedGoogleProviders) {
   return workspaceCatalog(managedGoogle).map(({ providerId, name, summary, setups }) => {
     const options = setups.map((setup) => ({
       setup,
@@ -140,6 +153,14 @@ export function bundledWorkspaceApps(managedSlack = false, managedGoogle?: Reado
     const setup = selected?.setup
     const preset = selected?.preset ?? null
     const tokenPreset = options.find(({ preset }) => preset?.kind === 'mcp')?.preset
+    const write = options.find(({ setup }) => {
+      return setup.id === googleWorkspaceWriteSetupId || setup.id === gmailReadWriteSetup.id
+    })
+    const writeSetup =
+      write?.preset?.kind === 'oauth'
+        ? { id: write.setup.id, prerequisite: write.preset.prerequisite }
+        : null
+
     return {
       origin: 'bundled',
       providerId,
@@ -152,6 +173,7 @@ export function bundledWorkspaceApps(managedSlack = false, managedGoogle?: Reado
       multipleSetups: false,
       preset,
       tokenPreset: tokenPreset?.kind === 'mcp' ? tokenPreset : null,
+      writeSetup,
     }
   })
 }

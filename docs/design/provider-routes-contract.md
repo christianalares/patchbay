@@ -30,7 +30,7 @@ Patchbay uses bounded REST operations for Gmail and retains its Calendar REST se
 
 ### Deployment-configured Google Workspace app
 
-When both `PATCHBAY_GOOGLE_CLIENT_ID` and `PATCHBAY_GOOGLE_CLIENT_SECRET` are configured, new Google Connections use the deployment's Google Web OAuth client and the relevant Google Workspace MCP server at `/mcp/v1self`. Configure the OAuth client for AI-powered agents and register the exact redirect URI `<dashboard-origin>/api/upstream/oauth/callback/google`. Use an eligible account approved for the environment's consent screen. `PATCHBAY_GOOGLE_PROVIDERS` enables Provider IDs from the table below and defaults to `calendar`. Installations without the managed configuration offer the operator-provided Gmail and Calendar REST setups. Existing Connections keep their saved setup. [Google Workspace MCP setup](https://developers.google.com/workspace/guides/configure-mcp-servers).
+When both `PATCHBAY_GOOGLE_CLIENT_ID` and `PATCHBAY_GOOGLE_CLIENT_SECRET` are configured, new Google Connections use the deployment's Google Web OAuth client and the relevant Google Workspace MCP server. Patchbay uses `/mcp/v1self` for the eight Providers that offer it and negotiates `2025-11-25` through the People API's `/mcp/v1` initialization. Configure the OAuth client for AI-powered agents and register the exact redirect URI `<dashboard-origin>/api/upstream/oauth/callback/google`. Use an eligible account approved for the environment's consent screen. `PATCHBAY_GOOGLE_PROVIDERS` enables Provider IDs from the table below and defaults to `calendar`. Installations without the managed configuration offer the operator-provided Gmail and Calendar REST setups. Existing Connections keep their saved setup. [Google Workspace MCP setup](https://developers.google.com/workspace/guides/configure-mcp-servers).
 
 | Provider ID | Scope suffixes under `https://www.googleapis.com/auth/` | Available reads |
 | --- | --- | --- |
@@ -39,10 +39,31 @@ When both `PATCHBAY_GOOGLE_CLIENT_ID` and `PATCHBAY_GOOGLE_CLIENT_SECRET` are co
 | `google-drive` | `drive.readonly` | File search, metadata, and content |
 | `google-docs` | `documents.readonly` | Document text and structure by ID |
 | `google-sheets` | `spreadsheets.readonly` | Spreadsheet metadata and cell values by ID |
+| `google-slides` | `presentations.readonly` | Presentations, slide pages and thumbnails |
+| `google-tasks` | `tasks.readonly` | Task lists and tasks |
+| `google-chat` | `chat.spaces.readonly`, `chat.memberships.readonly`, `chat.messages.readonly` | Conversations, memberships and messages |
+| `google-contacts` | `contacts.readonly`, `directory.readonly`, `userinfo.profile` | Contacts, directory search and the user's profile |
 
 Each new authorization requests offline access and account selection. Each Connection has its own encrypted grant and callers need current Connection Grants. The hosted catalog offers the Google Providers enabled for the deployment. Enable them for a public audience after real staging consent, a permitted tool call, and any required Google verification. `gmail.readonly` and `drive.readonly` are restricted scopes. Google's restricted-scope process includes a server security assessment when applicable to the storage or transfer of that data. [Gmail scopes](https://developers.google.com/workspace/gmail/api/auth/scopes) · [Drive scopes](https://developers.google.com/workspace/drive/api/guides/api-specific-auth) · [Restricted-scope review](https://developers.google.com/identity/protocols/oauth2/production-readiness/restricted-scope-verification).
 
 Keep an existing Gmail REST Connection on its saved setup while assessing migration of sends, archiving, and attachment downloads. Move the workflow to hosted MCP after its required tools and Google policy eligibility have been verified and authorize the new Connection explicitly. Google Workspace policies can restrict results or require user approval even on `/mcp/v1self`. Google-side revocation for the project may affect other Connections for the same Google account. [Google MCP tool sets](https://developers.google.com/workspace/guides/mcp-server-tools) · [Form elicitation and limited endpoint](https://developers.google.com/workspace/guides/mcp-elicitation) · [Google revocation](https://developers.google.com/identity/protocols/oauth2/web-server#tokenrevoke).
+
+### Google Read and write
+
+`PATCHBAY_GOOGLE_WRITE_PROVIDERS` enables an optional **Read and write** setup for new Connections for selected enabled Providers. Read-only stays the initial choice. The write setup has its own saved OAuth binding, exact scopes and tool allowlist. It requires separate Google consent and current Client grants to invoke its tools. Catalog flags control new setup availability. Saved bindings retain their selected mode across changes to those flags.
+
+| Provider | Scope suffixes under `https://www.googleapis.com/auth/` | Added operations |
+| --- | --- | --- |
+| Calendar | `calendar.calendarlist.readonly`, `calendar.events` | Create and update events and respond to invitations |
+| Gmail | `gmail.modify` | Drafts and message or thread labels, including archiving |
+| Drive | `drive.readonly`, `drive.file` | Create files and copy or update files the app can access with `drive.file` |
+| Docs | `documents` | Edit documents and make suggestions |
+| Sheets | `spreadsheets` | Edit, append or clear values, update formulas, insert rows or columns and copy or update sheets |
+| Slides | `presentations` | Edit presentations |
+| Tasks | `tasks` | Create, update, complete and restore tasks |
+| Chat | The read scopes above plus `chat.users.readstate`, `chat.users.spacesettings` | Update the user's read status and notification settings |
+
+Google's self-mode endpoint excludes operations such as Gmail send, reply and forward, Chat messaging, Drive sharing, and Calendar or Tasks deletion. These require the primary endpoint and support for Google's per-call approval flow. Google Contacts offers only reads through its official MCP. [Google MCP tool sets](https://developers.google.com/workspace/guides/mcp-server-tools) · [Google approval flow](https://developers.google.com/workspace/guides/mcp-elicitation)
 
 ## Manual Notion REST recipe (retained alternative)
 
