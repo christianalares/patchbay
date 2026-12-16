@@ -61,11 +61,11 @@ Application components use a shared typed `<Icon name="..." />` component and it
 Direct Lucide imports are limited to the registry and generated UI primitives that require them. Custom navigation, blocks, and other application components use `Icon`. Provider logos are distinct visual assets and do not replace the application icon system.
 
 Every bundled Provider Definition ships with its provider's official app mark.
-Use the shared `ProviderLogo` keyed by bundled Provider ID. Include the asset
-and its source and usage terms in `src/assets/providers/` in the same change as
-the Provider Definition. Check the mark at card size in both themes. Serve it
-with the application. Custom apps and MCP servers use locally bundled generic
-or category icons.
+Use the shared `ProviderLogo`. Name the SVG or PNG file after the bundled
+Provider ID and include it and its source and usage terms in
+`src/assets/providers/` in the same change as the Provider Definition. Check
+the mark at card size in both themes. Serve it with the application. Custom
+apps and MCP servers use locally bundled generic or category icons.
 
 For Client logos, match the original OAuth client name against the
 [theSVG registry](https://github.com/glincker/thesvg/blob/main/docs/cdn-api.md).
