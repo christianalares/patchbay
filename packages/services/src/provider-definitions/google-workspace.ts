@@ -6,7 +6,7 @@ import type { GoogleOAuthClient } from '../server-configuration.js'
 import { upstreamReconnect } from '../upstream-oauth-secret.js'
 
 const issuer = 'https://accounts.google.com'
-const protocolVersion = '2026-07-28'
+const defaultProtocolVersion = '2026-07-28'
 const managedAppPrefix = 'google-workspace-'
 export const googleWorkspaceWriteSetupId = 'google-mcp-read-write'
 
@@ -29,6 +29,7 @@ type GoogleWorkspaceProvider = GoogleWorkspaceRecipe & {
   summary: string
   documentation: string
   endpoint?: string
+  protocolVersion?: '2025-11-25'
   write?: GoogleWorkspaceRecipe & { description: string }
 }
 
@@ -39,13 +40,14 @@ function googleWorkspaceSetup(
 ) {
   const endpoint = input.endpoint ?? `https://${input.api}mcp.googleapis.com/mcp/v1self`
   const target = new URL(endpoint)
+  const protocolVersion = input.protocolVersion ?? defaultProtocolVersion
   const appId = `${managedAppPrefix}${input.api}-${write ? 'write' : 'read'}-v1`
   const signIn =
     'Sign in with the intended Google account. Clients you grant access can receive Google data from this Connection. Google Workspace policies may limit some results.'
   const setup = {
     id: write ? googleWorkspaceWriteSetupId : 'google-mcp',
     profile: 'mcp-http-v1',
-    requires: ['mcp-2026-07-28', 'oauth-code-s256'],
+    requires: [`mcp-${protocolVersion}`, 'oauth-code-s256'],
     target: { url: endpoint, protocolVersion },
     authentication: {
       type: 'oauth-code',
@@ -231,17 +233,8 @@ const providers = [
     tools: ['get_task', 'list_task_lists', 'list_tasks'],
     write: {
       scopes: ['tasks'],
-      tools: [
-        'complete_task',
-        'create_task',
-        'create_task_list',
-        'move_task',
-        'uncomplete_task',
-        'undelete_task',
-        'update_task',
-        'update_task_list',
-      ],
-      description: 'Create, edit, move, complete and restore tasks, and manage task lists.',
+      tools: ['complete_task', 'create_task', 'uncomplete_task', 'undelete_task', 'update_task'],
+      description: 'Create, edit, complete and restore tasks.',
     },
     documentation: 'https://developers.google.com/workspace/tasks/guides/configure-mcp-server',
   }),
@@ -276,6 +269,7 @@ const providers = [
     name: 'Google Contacts',
     api: 'people',
     endpoint: 'https://people.googleapis.com/mcp/v1',
+    protocolVersion: '2025-11-25',
     summary: 'Find contacts and directory profiles with the Google People API.',
     scopes: ['contacts.readonly', 'directory.readonly', 'userinfo.profile'],
     tools: ['get_user_profile', 'search_contacts', 'search_directory_people'],
@@ -286,8 +280,8 @@ const providers = [
 export const googleWorkspaceDefinitions = providers.map(({ definition }) => definition)
 const profiles = providers.flatMap((provider) => provider.profiles)
 const recipes = new Map(
-  profiles.map(({ appId, binding, endpoint, tools }) => {
-    return [appId, { binding: authorizationBinding(binding), endpoint, tools }]
+  profiles.map(({ appId, binding, setup, tools }) => {
+    return [appId, { binding: authorizationBinding(binding), target: setup.target, tools }]
   }),
 )
 
@@ -307,8 +301,8 @@ export function googleWorkspaceOAuth(connection: {
   if (
     !recipe ||
     connection.adapter !== 'remote-mcp' ||
-    connection.endpoint !== recipe.endpoint ||
-    connection.protocolVersion !== protocolVersion ||
+    connection.endpoint !== recipe.target.url ||
+    connection.protocolVersion !== recipe.target.protocolVersion ||
     authorizationBinding(binding) !== recipe.binding
   ) {
     throw new OperationError(

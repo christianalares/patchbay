@@ -30,7 +30,7 @@ Patchbay uses bounded REST operations for Gmail and retains its Calendar REST se
 
 ### Deployment-configured Google Workspace app
 
-When both `PATCHBAY_GOOGLE_CLIENT_ID` and `PATCHBAY_GOOGLE_CLIENT_SECRET` are configured, new Google Connections use the deployment's Google Web OAuth client and the relevant Google Workspace MCP server. Patchbay uses `/mcp/v1self` for the eight Providers that offer it and `/mcp/v1` for the People API. Configure the OAuth client for AI-powered agents and register the exact redirect URI `<dashboard-origin>/api/upstream/oauth/callback/google`. Use an eligible account approved for the environment's consent screen. `PATCHBAY_GOOGLE_PROVIDERS` enables Provider IDs from the table below and defaults to `calendar`. Installations without the managed configuration offer the operator-provided Gmail and Calendar REST setups. Existing Connections keep their saved setup. [Google Workspace MCP setup](https://developers.google.com/workspace/guides/configure-mcp-servers).
+When both `PATCHBAY_GOOGLE_CLIENT_ID` and `PATCHBAY_GOOGLE_CLIENT_SECRET` are configured, new Google Connections use the deployment's Google Web OAuth client and the relevant Google Workspace MCP server. Patchbay uses `/mcp/v1self` for the eight Providers that offer it and negotiates `2025-11-25` through the People API's `/mcp/v1` initialization. Configure the OAuth client for AI-powered agents and register the exact redirect URI `<dashboard-origin>/api/upstream/oauth/callback/google`. Use an eligible account approved for the environment's consent screen. `PATCHBAY_GOOGLE_PROVIDERS` enables Provider IDs from the table below and defaults to `calendar`. Installations without the managed configuration offer the operator-provided Gmail and Calendar REST setups. Existing Connections keep their saved setup. [Google Workspace MCP setup](https://developers.google.com/workspace/guides/configure-mcp-servers).
 
 | Provider ID | Scope suffixes under `https://www.googleapis.com/auth/` | Available reads |
 | --- | --- | --- |
@@ -60,7 +60,7 @@ Keep an existing Gmail REST Connection on its saved setup while assessing migrat
 | Docs | `documents` | Edit documents and make suggestions |
 | Sheets | `spreadsheets` | Edit, append or clear values, update formulas, insert rows or columns and copy or update sheets |
 | Slides | `presentations` | Edit presentations |
-| Tasks | `tasks` | Create, update, move, complete and restore tasks, and manage task lists |
+| Tasks | `tasks` | Create, update, complete and restore tasks |
 | Chat | The read scopes above plus `chat.users.readstate`, `chat.users.spacesettings` | Update the user's read status and notification settings |
 
 Google's self-mode endpoint excludes operations such as Gmail send, reply and forward, Chat messaging, Drive sharing, and Calendar or Tasks deletion. These require the primary endpoint and support for Google's per-call approval flow. Google Contacts offers only reads through its official MCP. [Google MCP tool sets](https://developers.google.com/workspace/guides/mcp-server-tools) · [Google approval flow](https://developers.google.com/workspace/guides/mcp-elicitation)

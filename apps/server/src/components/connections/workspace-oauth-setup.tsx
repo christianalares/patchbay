@@ -3,6 +3,7 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import { useState } from 'react'
 import type { z } from 'zod'
 import { mutationOptions } from '../../mutations'
+import type { QueryOutput } from '../../queries'
 import { RadioChoiceCard } from '../forms/radio-choice-card'
 import { PageContent, PageDescription, PageFooter, PageHeader, PageTitle } from '../page'
 import { Button } from '../ui/button'
@@ -29,7 +30,7 @@ export function WorkspaceOAuthSetup({
   setupId: string
   prerequisite: string
   tokenSetup?: z.input<typeof connectionAppSearch> | undefined
-  writeSetup: { id: string; prerequisite: string } | null
+  writeSetup: QueryOutput['catalog']['library'][number]['writeSetup']
 }) {
   const scope = useConnectionWorkspace()
   const routes = useConnectionRoutes()

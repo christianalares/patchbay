@@ -1,6 +1,7 @@
 import { bundledOAuthStatusSchema, connectionIdSchema, failureSchema } from '@patchbay/contracts'
 import { expect } from './installation.js'
 import {
+  assertToolDenied,
   connectMcp,
   delegate,
   findTool,
@@ -330,6 +331,25 @@ postgresTest(
         authorization: `Bearer access-${host}-secret-canary`,
       })
     }
+
+    const calendar = connections.find(({ host }) => host === 'calendar')
+    if (!calendar) {
+      throw new Error('The Calendar write Connection is missing.')
+    }
+
+    const restrictedClient = await personalClient(installation.url, 'Calendar read client')
+    cleanup.defer(() => restrictedClient.close())
+    const limited = await delegate(page, restrictedClient, app.resource, false, async () => {
+      await selectConsentTool(page, 'Calendar', 'list_calendars')
+    })
+    const restricted = await connectMcp(app.resource, limited.access_token)
+    cleanup.defer(() => restricted.close())
+    const target = await findTool(mcp, calendar.id, calendar.write)
+    const calls = google.resource.calls.filter(({ method }) => method === 'tools/call').length
+    await assertToolDenied(restricted, target)
+    expect(google.resource.calls.filter(({ method }) => method === 'tools/call')).toHaveLength(
+      calls,
+    )
   },
 )
 
@@ -450,6 +470,14 @@ postgresTest(
       expect(google.resource.calls.at(-1)?.authorization).toBe(
         `Bearer access-${host}-secret-canary`,
       )
+      if (host === 'people') {
+        expect(google.resource.calls).toContainEqual(
+          expect.objectContaining({
+            method: 'initialize',
+            authorization: 'Bearer access-people-secret-canary',
+          }),
+        )
+      }
       connections.push({ provider, host, name, id })
     }
 
