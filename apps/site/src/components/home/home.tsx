@@ -62,7 +62,7 @@ export const homeHead = {
   ],
 }
 
-function Chapters({ label, showPrivacy = false }: { label: string; showPrivacy?: boolean }) {
+function Chapters({ label, showPolicies = false }: { label: string; showPolicies?: boolean }) {
   return (
     <nav aria-label={label}>
       {chapters.map(({ href, title, destination }) => {
@@ -72,7 +72,12 @@ function Chapters({ label, showPrivacy = false }: { label: string; showPrivacy?:
           </a>
         )
       })}
-      {showPrivacy && <a href="/privacy">Privacy</a>}
+      {showPolicies && (
+        <>
+          <a href="/privacy">Privacy</a>
+          <a href="/terms">Terms</a>
+        </>
+      )}
     </nav>
   )
 }
@@ -194,7 +199,7 @@ export function Home() {
       </main>
       <footer className="pb-footer pb-width" data-section="footer">
         <Wordmark />
-        <Chapters label="Footer" showPrivacy />
+        <Chapters label="Footer" showPolicies />
         <SourceLink />
       </footer>
     </div>
