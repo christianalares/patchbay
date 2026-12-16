@@ -20,6 +20,13 @@ Trigger.dev is from its [official brand kit](https://trigger.dev/brand):
 [logo asset](https://trigger.dev/assets/triggerdev-logo--light.svg). It is not an
 SVGL asset and is not covered by the SVGL MIT license.
 
+Additional official provider assets:
+
+- Airtable uses the 48px PNG from its [favicon](https://airtable.com/favicon.ico). [Airtable trademark guidelines](https://www.airtable.com/company/trademark-guidelines)
+- Google Docs and Google Sheets use Google's 96px exports of the [Docs icon](https://www.gstatic.com/images/branding/productlogos/docs_2026/v1/web-48dp/logo_docs_2026_color_2x_web_48dp.png) and [Sheets icon](https://www.gstatic.com/images/branding/productlogos/sheets_2026/v1/web-48dp/logo_sheets_2026_color_2x_web_48dp.png). [Google product branding](https://about.google/brand-resource-center/products-and-services/)
+- PostHog uses the [square logomark on white](https://brand.posthog.com/logo/posthog-logomark-square-on-white.svg). [PostHog logo usage](https://brand.posthog.com/logo#using-the-logo)
+- Stripe uses the [favicon linked from stripe.com](https://images.stripeassets.com/fzn2n1nzq965/1hgcBNd12BfT9VLgbId7By/01d91920114b124fb4cf6d448f9f06eb/favicon.svg). [Stripe marks usage terms](https://stripe.com/legal/marks)
+
 The source repository is [pheralb/svgl](https://github.com/pheralb/svgl).
 Its MIT license is preserved in [LICENSE](LICENSE). Brand marks belong to their
 respective owners. Assets are served locally; dashboard visits do not contact SVGL.

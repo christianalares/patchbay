@@ -1,14 +1,19 @@
 import { cn } from 'cn'
+import airtable from '../assets/providers/airtable.png'
 import cloudflare from '../assets/providers/cloudflare.svg'
 import github from '../assets/providers/github.svg'
 import gmail from '../assets/providers/gmail.svg'
 import calendar from '../assets/providers/google-calendar.svg'
+import docs from '../assets/providers/google-docs.png'
 import drive from '../assets/providers/google-drive.svg'
+import sheets from '../assets/providers/google-sheets.png'
 import neon from '../assets/providers/neon.svg'
 import notion from '../assets/providers/notion.svg'
 import outlook from '../assets/providers/outlook.svg'
+import posthog from '../assets/providers/posthog.svg'
 import railway from '../assets/providers/railway.svg'
 import slack from '../assets/providers/slack.svg'
+import stripe from '../assets/providers/stripe.svg'
 import supabase from '../assets/providers/supabase.svg'
 import trigger from '../assets/providers/trigger.svg'
 import vercel from '../assets/providers/vercel.svg'
@@ -17,6 +22,7 @@ import { Icon } from './icon'
 import { PatchbayLogo } from './patchbay-logo'
 
 const logos = new Map([
+  ['airtable', airtable],
   ['gmail', gmail],
   ['calendar', calendar],
   ['notion', notion],
@@ -26,9 +32,13 @@ const logos = new Map([
   ['trigger', trigger],
   ['railway', railway],
   ['neon', neon],
+  ['posthog', posthog],
   ['slack', slack],
+  ['stripe', stripe],
   ['cloudflare', cloudflare],
+  ['google-docs', docs],
   ['google-drive', drive],
+  ['google-sheets', sheets],
   ['outlook', outlook],
   ['x', x],
 ])
