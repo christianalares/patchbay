@@ -60,8 +60,10 @@ import {
   postgresOAuthProfile,
 } from './postgres-upstream-credentials.js'
 import { gmailDefinition } from './provider-definitions/gmail.js'
+import { googleWorkspaceOAuth } from './provider-definitions/google-workspace.js'
 import { discoverRemoteTools } from './remote-mcp.js'
 import { restoreReviewRequired, workspaceConnectionReviewBinding } from './restore-repairs.js'
+import type { ManagedGoogleProviders } from './server-configuration.js'
 import {
   bindWorkspaceCredentialProvenance,
   workspaceConnectionPaused,
@@ -100,6 +102,7 @@ export function createPostgresConnections(
   coordinator: ReturnType<typeof createConsumerCoordinator>,
   oauthCredentials: PostgresUpstreamCredentials,
   slackClientId?: string,
+  managedGoogle?: ManagedGoogleProviders,
 ) {
   const secrets = connectionSecretStore(key, installationId)
   const stopped = new AbortController()
@@ -389,7 +392,7 @@ export function createPostgresConnections(
     async appLibrary(authority: PostgresWorkspaceAuthority) {
       await authority.assertWorkspace('read')
 
-      return bundledWorkspaceApps(!!slackClientId)
+      return bundledWorkspaceApps(!!slackClientId, managedGoogle)
     },
     stop() {
       stopped.abort()
@@ -501,7 +504,7 @@ export function createPostgresConnections(
     async createBundledOAuth(authority: PostgresWorkspaceAuthority, input: unknown) {
       await authority.assertWorkspace('manage')
       const { providerId, setupId, name } = bundledOAuthCreateSchema.parse(input)
-      const bundled = bundledWorkspaceOAuth(providerId, setupId)
+      const bundled = bundledWorkspaceOAuth(providerId, setupId, managedGoogle)
       if (!bundled) {
         throw storageCapabilityUnavailable()
       }
@@ -807,6 +810,7 @@ export function createPostgresConnections(
             () => signal.throwIfAborted(),
             undefined,
             (start) => dispatchUnderConsumerAuthority(coordinator, check, start),
+            googleWorkspaceOAuth(saved)?.tools,
           )
 
           return { document: null, tools }

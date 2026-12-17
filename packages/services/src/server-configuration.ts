@@ -2,9 +2,65 @@ import { isIP } from 'node:net'
 import { parseArgs } from 'node:util'
 import { upstreamOAuthProtocolValueSchema } from '@patchbay/contracts'
 import { OperationError, tryCatch } from '@patchbay/utils'
+import {
+  googleWorkspaceDefinitions,
+  googleWorkspaceWriteSetupId,
+} from './provider-definitions/google-workspace.js'
 import { readStorageConfiguration } from './storage-configuration.js'
 
 export const defaultServerPort = 7331
+
+export function readGoogleOAuthClient(env: NodeJS.ProcessEnv) {
+  const { PATCHBAY_GOOGLE_CLIENT_ID, PATCHBAY_GOOGLE_CLIENT_SECRET } = env
+  if (
+    PATCHBAY_GOOGLE_CLIENT_ID === undefined &&
+    PATCHBAY_GOOGLE_CLIENT_SECRET === undefined &&
+    env.PATCHBAY_GOOGLE_PROVIDERS === undefined &&
+    env.PATCHBAY_GOOGLE_WRITE_PROVIDERS === undefined
+  ) {
+    return undefined
+  }
+
+  const clientId = upstreamOAuthProtocolValueSchema.safeParse(PATCHBAY_GOOGLE_CLIENT_ID)
+  const clientSecret = upstreamOAuthProtocolValueSchema.safeParse(PATCHBAY_GOOGLE_CLIENT_SECRET)
+  if (!clientId.success || !clientSecret.success) {
+    throw new OperationError(
+      'CONFIG_INVALID',
+      'Set PATCHBAY_GOOGLE_CLIENT_ID and PATCHBAY_GOOGLE_CLIENT_SECRET together for the deployment Google app.',
+    )
+  }
+
+  const providers: ReadonlySet<string> = new Set(
+    (env.PATCHBAY_GOOGLE_PROVIDERS ?? 'calendar').split(',').map((provider) => provider.trim()),
+  )
+  const supported = googleWorkspaceDefinitions.map(({ providerId }) => providerId)
+  if ([...providers].some((provider) => !supported.includes(provider))) {
+    throw new OperationError(
+      'CONFIG_INVALID',
+      `Set PATCHBAY_GOOGLE_PROVIDERS to a comma-separated selection from ${supported.join(', ')}.`,
+    )
+  }
+
+  const writeProviders: ReadonlySet<string> = new Set(
+    env.PATCHBAY_GOOGLE_WRITE_PROVIDERS?.trim()
+      ? env.PATCHBAY_GOOGLE_WRITE_PROVIDERS.split(',').map((provider) => provider.trim())
+      : [],
+  )
+  const writable = googleWorkspaceDefinitions.filter(({ providerId, setups }) => {
+    return providers.has(providerId) && setups.some(({ id }) => id === googleWorkspaceWriteSetupId)
+  })
+  if ([...writeProviders].some((id) => !writable.some(({ providerId }) => providerId === id))) {
+    throw new OperationError(
+      'CONFIG_INVALID',
+      'Set PATCHBAY_GOOGLE_WRITE_PROVIDERS to enabled Google Providers that support writes.',
+    )
+  }
+
+  return { clientId: clientId.data, clientSecret: clientSecret.data, providers, writeProviders }
+}
+
+export type GoogleOAuthClient = NonNullable<ReturnType<typeof readGoogleOAuthClient>>
+export type ManagedGoogleProviders = Pick<GoogleOAuthClient, 'providers' | 'writeProviders'>
 
 export function readSlackClientId(env: NodeJS.ProcessEnv) {
   const parsed = upstreamOAuthProtocolValueSchema.optional().safeParse(env.PATCHBAY_SLACK_CLIENT_ID)

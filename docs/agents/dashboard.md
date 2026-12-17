@@ -9,8 +9,8 @@ Clients, and Activity. Keep the signed-in GitHub profile in the sidebar footer.
 Workspace filters default to all accessible Workspaces and can narrow the view to
 one Workspace. Links from a Workspace open the shared Connections page with that Workspace selected. Show the owning Workspace on
 each Connection and require an eligible destination at creation.
-The app library is a searchable card grid with category filters. Supported apps link directly
-to setup, and unsupported integrations are labeled with their availability.
+The app library is a searchable card grid with category filters. Available Provider Definitions
+link directly to setup.
 Shared members can read the roster. Members and Invitations share a toolbar for
 roles that can issue invitations. Management actions follow the actor’s current role. Clients shows the signed-in User's OAuth
 authorizations for interactive apps and unattended automations. Collaborative Activity shows the most recent 250 provider
@@ -60,10 +60,12 @@ Application components use a shared typed `<Icon name="..." />` component and it
 
 Direct Lucide imports are limited to the registry and generated UI primitives that require them. Custom navigation, blocks, and other application components use `Icon`. Provider logos are distinct visual assets and do not replace the application icon system.
 
-Use the shared `ProviderLogo` for bundled apps, keyed by their bundled Provider ID.
-Keep logo assets and their source/license information in `src/assets/providers/`;
-serve them with the application instead of fetching a logo service at runtime.
-Custom apps and MCP servers use locally bundled generic or category icons.
+Every bundled Provider Definition ships with its provider's official app mark.
+Use the shared `ProviderLogo`. Name the SVG or PNG file after the bundled
+Provider ID and include it and its source and usage terms in
+`src/assets/providers/` in the same change as the Provider Definition. Check
+the mark at card size in both themes. Serve it with the application. Custom
+apps and MCP servers use locally bundled generic or category icons.
 
 For Client logos, match the original OAuth client name against the
 [theSVG registry](https://github.com/glincker/thesvg/blob/main/docs/cdn-api.md).
@@ -74,9 +76,8 @@ candidates loads.
 
 Use locally bundled category icons for custom bank/data Connections when their
 saved label identifies that category. This is presentation, not verified provider
-identity. App selection distinguishes available definitions from services that
-still need integration work; an unavailable service must not offer a working
-connection action. Prefer official hosted MCP recipes compatible with the accepted
+identity. Show availability for Provider Definitions whose setup depends on installation
+configuration. Prefer official hosted MCP recipes compatible with the accepted
 transport and authentication profiles before adding new REST projections.
 
 ## Tool permissions and credentials

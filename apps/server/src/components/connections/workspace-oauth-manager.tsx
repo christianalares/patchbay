@@ -4,6 +4,16 @@ import { useState } from 'react'
 import { mutationOptions } from '../../mutations'
 import { queryOptions } from '../../queries'
 import { Button } from '../ui/button'
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from '../ui/dialog'
 import { Field, FieldGroup, FieldLabel } from '../ui/field'
 import { Input } from '../ui/input'
 import { useConnectionRoutes, useConnectionWorkspace } from './connection-workspace'
@@ -23,11 +33,12 @@ export function WorkspaceBundledOAuthManager({ id, attemptId }: { id: string; at
   const [clientId, setClientId] = useState('')
   const [clientSecret, setClientSecret] = useState('')
   const [changeApp, setChangeApp] = useState(false)
+  const [disclosureOpen, setDisclosureOpen] = useState(false)
   const pending = start.isPending || confirm.isPending || cancel.isPending || disconnect.isPending
   const error =
     status.error ??
     preview.error ??
-    start.error ??
+    (disclosureOpen ? null : start.error) ??
     confirm.error ??
     cancel.error ??
     disconnect.error
@@ -37,7 +48,33 @@ export function WorkspaceBundledOAuthManager({ id, attemptId }: { id: string; at
     return error ? <p role="alert">{error.message}</p> : <p role="status">Loading OAuth setup…</p>
   }
 
-  const showApp = !saved.managedSlackApp && (saved.needsApp || changeApp)
+  const showApp = !saved.managedApp && (saved.needsApp || changeApp)
+  const managedGoogle = saved.managedApp === 'google'
+  const signInText = saved.hasGrant
+    ? 'Reconnect'
+    : managedGoogle
+      ? 'Connect Google'
+      : 'Sign in with provider'
+  const signInDisabled =
+    pending ||
+    (showApp && (!clientId.trim() || (saved.clientSecretRequired && !clientSecret.trim())))
+
+  const startSignIn = () => {
+    start.mutate(
+      {
+        id,
+        revision: saved.revision,
+        clientId: showApp ? clientId.trim() || undefined : undefined,
+        clientSecret: showApp ? clientSecret.trim() || undefined : undefined,
+      },
+      {
+        onSuccess: ({ authorizationUrl }) => {
+          setClientSecret('')
+          window.location.assign(authorizationUrl)
+        },
+      },
+    )
+  }
 
   async function reload() {
     setChangeApp(false)
@@ -68,9 +105,12 @@ export function WorkspaceBundledOAuthManager({ id, attemptId }: { id: string; at
           {proposed.requiredScopesMissing && (
             <p role="alert">Required permissions are missing. Cancel and restart sign-in.</p>
           )}
+          {proposed.unexpectedScopes && !proposed.requiredScopesMissing && (
+            <p role="alert">Google returned different permissions. Cancel and restart sign-in.</p>
+          )}
           <div className="flex flex-wrap gap-2">
             <Button
-              disabled={pending || proposed.requiredScopesMissing}
+              disabled={pending || proposed.requiredScopesMissing || proposed.unexpectedScopes}
               onClick={() =>
                 confirm.mutate(
                   { id, attemptId, revision: saved.revision, confirmUnverifiedAccount: true },
@@ -94,20 +134,9 @@ export function WorkspaceBundledOAuthManager({ id, attemptId }: { id: string; at
           className="space-y-4"
           onSubmit={(event) => {
             event.preventDefault()
-            start.mutate(
-              {
-                id,
-                revision: saved.revision,
-                clientId: showApp ? clientId.trim() || undefined : undefined,
-                clientSecret: showApp ? clientSecret.trim() || undefined : undefined,
-              },
-              {
-                onSuccess: ({ authorizationUrl }) => {
-                  setClientSecret('')
-                  window.location.assign(authorizationUrl)
-                },
-              },
-            )
+            if (!managedGoogle && !signInDisabled) {
+              startSignIn()
+            }
           }}
         >
           {saved.discovery && !saved.connected ? (
@@ -142,13 +171,15 @@ export function WorkspaceBundledOAuthManager({ id, attemptId }: { id: string; at
                 ? 'Connected with OAuth'
                 : saved.hasGrant
                   ? 'Reconnect to renew provider access.'
-                  : saved.managedSlackApp
+                  : saved.managedApp === 'slack'
                     ? 'Sign in to Slack and choose the workspace to authorize.'
-                    : 'Sign in with the provider to authorize this Connection.'}
+                    : saved.managedApp === 'google'
+                      ? 'Choose the Google account to authorize for this Connection.'
+                      : 'Sign in with the provider to authorize this Connection.'}
             </p>
           )}
           {saved.hasGrant && <ProviderPermissions scopes={saved.scopes} />}
-          {saved.preregistered && !saved.managedSlackApp && (
+          {saved.preregistered && !saved.managedApp && (
             <p className="text-sm">
               {showApp
                 ? 'Register this redirect URI with your provider.'
@@ -187,21 +218,45 @@ export function WorkspaceBundledOAuthManager({ id, attemptId }: { id: string; at
             </FieldGroup>
           )}
           <div className="flex flex-wrap gap-2">
-            <Button
-              type="submit"
-              disabled={
-                pending ||
-                (showApp &&
-                  (!clientId.trim() || (saved.clientSecretRequired && !clientSecret.trim())))
-              }
-            >
-              {start.isPending
-                ? 'Starting sign-in…'
-                : saved.hasGrant
-                  ? 'Reconnect'
-                  : 'Sign in with provider'}
-            </Button>
-            {saved.preregistered && !saved.managedSlackApp && !saved.needsApp && (
+            {managedGoogle ? (
+              <Dialog
+                open={disclosureOpen}
+                onOpenChange={(open) => {
+                  if (!pending) {
+                    setDisclosureOpen(open)
+                  }
+                }}
+              >
+                <DialogTrigger render={<Button disabled={signInDisabled} />}>
+                  {signInText}
+                </DialogTrigger>
+                <DialogContent showCloseButton={!pending}>
+                  <DialogHeader>
+                    <DialogTitle>How Patchbay uses Google data</DialogTitle>
+                    <DialogDescription>{saved.googleDataAccess}</DialogDescription>
+                    <p className="text-sm text-muted-foreground">
+                      Patchbay stores the Google grant encrypted and uses it to run authorized
+                      tools. Patchbay returns Google tool results to the MCP client that called the
+                      tool. Google shows the requested permissions on the next screen.
+                    </p>
+                  </DialogHeader>
+                  {start.error && <p role="alert">{start.error.message}</p>}
+                  <DialogFooter>
+                    <DialogClose render={<Button variant="outline" disabled={pending} />}>
+                      Cancel
+                    </DialogClose>
+                    <Button type="button" disabled={signInDisabled} onClick={startSignIn}>
+                      {start.isPending ? 'Starting sign-in…' : 'Continue to Google'}
+                    </Button>
+                  </DialogFooter>
+                </DialogContent>
+              </Dialog>
+            ) : (
+              <Button type="submit" disabled={signInDisabled}>
+                {start.isPending ? 'Starting sign-in…' : signInText}
+              </Button>
+            )}
+            {saved.preregistered && !saved.managedApp && !saved.needsApp && (
               <Button
                 type="button"
                 variant="outline"
