@@ -95,7 +95,9 @@ function googleWorkspaceSetup(
   })
   const tools: ReadonlySet<string> = new Set([...input.tools, ...(write?.tools ?? [])])
 
-  return { setup, binding, endpoint, appId, tools }
+  const accessSummary = write ? `${input.summary} ${write.description}` : input.summary
+
+  return { setup, binding, endpoint, appId, tools, accessSummary }
 }
 
 function googleWorkspaceProvider(input: GoogleWorkspaceProvider) {
@@ -214,7 +216,7 @@ const providers = [
     providerId: 'google-slides',
     name: 'Google Slides',
     api: 'slides',
-    summary: 'Read Google Slides presentations and edit slides.',
+    summary: 'Read Google Slides presentations, slide pages, and thumbnails.',
     scopes: ['presentations.readonly'],
     tools: ['read_presentation', 'read_slide_page', 'read_slide_page_thumbnail'],
     write: {
@@ -228,7 +230,7 @@ const providers = [
     providerId: 'google-tasks',
     name: 'Google Tasks',
     api: 'tasks',
-    summary: 'Read and organize Google tasks and task lists.',
+    summary: 'Read Google tasks and task lists.',
     scopes: ['tasks.readonly'],
     tools: ['get_task', 'list_task_lists', 'list_tasks'],
     write: {
@@ -270,7 +272,7 @@ const providers = [
     api: 'people',
     endpoint: 'https://people.googleapis.com/mcp/v1',
     protocolVersion: '2025-11-25',
-    summary: 'Find contacts and directory profiles with the Google People API.',
+    summary: 'Read your Google profile, saved contacts, and available directory entries.',
     scopes: ['contacts.readonly', 'directory.readonly', 'userinfo.profile'],
     tools: ['get_user_profile', 'search_contacts', 'search_directory_people'],
     documentation: 'https://developers.google.com/people/v1/configure-mcp-server',
@@ -280,8 +282,11 @@ const providers = [
 export const googleWorkspaceDefinitions = providers.map(({ definition }) => definition)
 const profiles = providers.flatMap((provider) => provider.profiles)
 const recipes = new Map(
-  profiles.map(({ appId, binding, setup, tools }) => {
-    return [appId, { binding: authorizationBinding(binding), target: setup.target, tools }]
+  profiles.map(({ appId, binding, setup, tools, accessSummary }) => {
+    return [
+      appId,
+      { binding: authorizationBinding(binding), target: setup.target, tools, accessSummary },
+    ]
   }),
 )
 
@@ -311,7 +316,7 @@ export function googleWorkspaceOAuth(connection: {
     )
   }
 
-  return { tools: recipe.tools }
+  return { tools: recipe.tools, accessSummary: recipe.accessSummary }
 }
 
 export function googleWorkspaceClientSecret(

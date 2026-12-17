@@ -99,6 +99,19 @@ postgresTest(
     await page.getByLabel('Connection name', { exact: true }).fill('Hosted Calendar')
     await page.getByRole('button', { name: 'Set up OAuth' }).click()
     await expect(page.getByRole('button', { name: 'Connect Google', exact: true })).toBeVisible()
+    let signInRequests = 0
+    page.on('request', (request) => {
+      if (request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/oauth/start')) {
+        signInRequests += 1
+      }
+    })
+    await page.getByRole('button', { name: 'Connect Google', exact: true }).click()
+    const disclosure = page.getByRole('dialog', { name: 'How Patchbay uses Google data' })
+    await expect(disclosure).toContainText('List Google calendars and find events')
+    await expect(disclosure).toContainText('Patchbay returns Google tool results')
+    await disclosure.getByRole('button', { name: 'Cancel' }).click()
+    await expect(disclosure).toBeHidden()
+    expect(signInRequests).toBe(0)
     await expect(page.getByLabel('OAuth client ID')).toHaveCount(0)
     await expect(page.getByLabel('OAuth client secret')).toHaveCount(0)
     const authPage = new URL(page.url()).pathname
@@ -119,22 +132,26 @@ postgresTest(
     expect(google.traffic).toHaveLength(0)
 
     google.controls.scope = `${scopes} https://www.googleapis.com/auth/calendar.events`
-    await consentWorkspaceOAuth(page, google, async (callback) => {
-      const wrongCallback = await page.request.post(
-        `${installation.url}/api/upstream/oauth/callback/slack/complete`,
-        { headers, data: { query: callback.search } },
-      )
-      const rejectedCallback = await wrongCallback.json()
-      expect(failureSchema.parse(rejectedCallback).error.code).toBe(
-        'UPSTREAM_OAUTH_CALLBACK_FAILED',
-      )
+    await consentWorkspaceOAuth(page, google, {
+      managedGoogle: true,
+      beforeRedirect: async (callback) => {
+        const wrongCallback = await page.request.post(
+          `${installation.url}/api/upstream/oauth/callback/slack/complete`,
+          { headers, data: { query: callback.search } },
+        )
+        const rejectedCallback = await wrongCallback.json()
+        expect(failureSchema.parse(rejectedCallback).error.code).toBe(
+          'UPSTREAM_OAUTH_CALLBACK_FAILED',
+        )
+      },
     })
+    expect(signInRequests).toBe(1)
     await expect(page.getByRole('alert')).toContainText('Google returned different permissions')
     await expect(page.getByRole('button', { name: 'Confirm Connection' })).toBeDisabled()
     await page.getByRole('button', { name: 'Cancel' }).click()
     await expect(page.getByRole('button', { name: 'Connect Google', exact: true })).toBeVisible()
     google.controls.scope = scopes
-    await consentWorkspaceOAuth(page, google)
+    await consentWorkspaceOAuth(page, google, { managedGoogle: true })
     const authorization = google.traffic.find(({ path }) => path === '/o/oauth2/v2/auth')
     const authorizationUrl = new URL(authorization?.url ?? '')
     expect(authorizationUrl.searchParams.get('scope')).toBe(scopes)
@@ -295,7 +312,7 @@ postgresTest(
       await expect(page.getByRole('radio', { name: 'Read-only', exact: true })).toBeChecked()
       await page.getByRole('radio', { name: 'Read and write' }).click()
       await page.getByRole('button', { name: 'Set up OAuth' }).click()
-      await consentWorkspaceOAuth(page, google)
+      await consentWorkspaceOAuth(page, google, { managedGoogle: true })
       const auth = google.traffic.filter(({ path }) => path === '/o/oauth2/v2/auth').at(-1)
       const authorization = new URL(auth?.url ?? '')
       expect(authorization.searchParams.get('scope')).toBe(google.controls.scope)
@@ -454,7 +471,7 @@ postgresTest(
       await expect(page.getByRole('radio', { name: 'Read and write' })).toHaveCount(0)
       await page.getByRole('button', { name: 'Set up OAuth' }).click()
       await expect(page.getByRole('button', { name: 'Connect Google', exact: true })).toBeVisible()
-      await consentWorkspaceOAuth(page, google)
+      await consentWorkspaceOAuth(page, google, { managedGoogle: true })
       const auth = google.traffic.filter(({ path }) => path === '/o/oauth2/v2/auth').at(-1)
       const authorization = new URL(auth?.url ?? '')
       expect(authorization.searchParams.get('client_id')).toBe(clientId)

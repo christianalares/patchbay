@@ -115,6 +115,7 @@ export const bundledOAuthStatusSchema = z.strictObject({
   hasGrant: z.boolean(),
   needsApp: z.boolean(),
   managedApp: z.enum(['slack', 'google']).nullable(),
+  googleDataAccess: z.string().optional(),
   preregistered: z.boolean(),
   clientSecretRequired: z.boolean(),
   callback: z.url(),

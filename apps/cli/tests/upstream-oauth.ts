@@ -465,7 +465,7 @@ export async function startWorkspaceOAuth(
   }
   await expect(signIn).toBeEnabled()
 
-  await consentWorkspaceOAuth(page, provider, options?.beforeRedirect)
+  await consentWorkspaceOAuth(page, provider, { beforeRedirect: options?.beforeRedirect })
 
   return authPath.replace(/\/authentication$/, '')
 }
@@ -473,18 +473,24 @@ export async function startWorkspaceOAuth(
 export async function consentWorkspaceOAuth(
   page: Page,
   provider: Awaited<ReturnType<typeof upstreamOAuthFixture>>,
-  beforeRedirect?: (callback: URL) => Promise<void>,
+  options?: {
+    beforeRedirect?: ((callback: URL) => Promise<void>) | undefined
+    managedGoogle?: boolean
+  },
 ) {
   const pattern = `${provider.origin}${provider.controls.authorizationPath}?*`
   await page.route(pattern, async (route) => {
     const callback = await provider.callback(route.request().url())
-    await beforeRedirect?.(callback)
+    await options?.beforeRedirect?.(callback)
     await route.fulfill({ status: 302, headers: { Location: callback.href } })
   })
   try {
     await page
       .getByRole('button', { name: /^(Sign in with provider|Connect Google|Reconnect)$/ })
       .click()
+    if (options?.managedGoogle) {
+      await page.getByRole('button', { name: 'Continue to Google', exact: true }).click()
+    }
     await expect(page.getByRole('heading', { name: 'Confirm provider access' })).toBeVisible()
   } finally {
     await page.unroute(pattern)
