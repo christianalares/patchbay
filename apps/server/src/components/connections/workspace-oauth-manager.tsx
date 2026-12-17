@@ -33,11 +33,12 @@ export function WorkspaceBundledOAuthManager({ id, attemptId }: { id: string; at
   const [clientId, setClientId] = useState('')
   const [clientSecret, setClientSecret] = useState('')
   const [changeApp, setChangeApp] = useState(false)
+  const [disclosureOpen, setDisclosureOpen] = useState(false)
   const pending = start.isPending || confirm.isPending || cancel.isPending || disconnect.isPending
   const error =
     status.error ??
     preview.error ??
-    start.error ??
+    (disclosureOpen ? null : start.error) ??
     confirm.error ??
     cancel.error ??
     disconnect.error
@@ -218,23 +219,32 @@ export function WorkspaceBundledOAuthManager({ id, attemptId }: { id: string; at
           )}
           <div className="flex flex-wrap gap-2">
             {managedGoogle ? (
-              <Dialog>
+              <Dialog
+                open={disclosureOpen}
+                onOpenChange={(open) => {
+                  if (!pending) {
+                    setDisclosureOpen(open)
+                  }
+                }}
+              >
                 <DialogTrigger render={<Button disabled={signInDisabled} />}>
                   {signInText}
                 </DialogTrigger>
-                <DialogContent>
+                <DialogContent showCloseButton={!pending}>
                   <DialogHeader>
                     <DialogTitle>How Patchbay uses Google data</DialogTitle>
-                    <DialogDescription>
-                      Google will show the permissions for this Connection on the next screen.
-                      Patchbay stores the grant encrypted and uses it to run authorized tools.
-                      Patchbay returns Google tool results, such as emails, events, files, or
-                      contacts, to the MCP client that called the tool.
-                    </DialogDescription>
+                    <DialogDescription>{saved.googleDataAccess}</DialogDescription>
+                    <p className="text-sm text-muted-foreground">
+                      Patchbay stores the Google grant encrypted and uses it to run authorized
+                      tools. Patchbay returns Google tool results to the MCP client that called the
+                      tool. Google shows the requested permissions on the next screen.
+                    </p>
                   </DialogHeader>
                   {start.error && <p role="alert">{start.error.message}</p>}
                   <DialogFooter>
-                    <DialogClose render={<Button variant="outline" />}>Cancel</DialogClose>
+                    <DialogClose render={<Button variant="outline" disabled={pending} />}>
+                      Cancel
+                    </DialogClose>
                     <Button type="button" disabled={signInDisabled} onClick={startSignIn}>
                       {start.isPending ? 'Starting sign-in…' : 'Continue to Google'}
                     </Button>

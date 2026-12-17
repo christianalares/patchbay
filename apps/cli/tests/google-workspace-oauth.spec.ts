@@ -99,11 +99,19 @@ postgresTest(
     await page.getByLabel('Connection name', { exact: true }).fill('Hosted Calendar')
     await page.getByRole('button', { name: 'Set up OAuth' }).click()
     await expect(page.getByRole('button', { name: 'Connect Google', exact: true })).toBeVisible()
+    let signInRequests = 0
+    page.on('request', (request) => {
+      if (request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/oauth/start')) {
+        signInRequests += 1
+      }
+    })
     await page.getByRole('button', { name: 'Connect Google', exact: true }).click()
     const disclosure = page.getByRole('dialog', { name: 'How Patchbay uses Google data' })
+    await expect(disclosure).toContainText('List Google calendars and find events')
     await expect(disclosure).toContainText('Patchbay returns Google tool results')
     await disclosure.getByRole('button', { name: 'Cancel' }).click()
     await expect(disclosure).toBeHidden()
+    expect(signInRequests).toBe(0)
     await expect(page.getByLabel('OAuth client ID')).toHaveCount(0)
     await expect(page.getByLabel('OAuth client secret')).toHaveCount(0)
     const authPage = new URL(page.url()).pathname
@@ -137,6 +145,7 @@ postgresTest(
         )
       },
     })
+    expect(signInRequests).toBe(1)
     await expect(page.getByRole('alert')).toContainText('Google returned different permissions')
     await expect(page.getByRole('button', { name: 'Confirm Connection' })).toBeDisabled()
     await page.getByRole('button', { name: 'Cancel' }).click()
