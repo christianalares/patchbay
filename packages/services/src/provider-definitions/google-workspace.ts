@@ -216,7 +216,7 @@ const providers = [
     providerId: 'google-slides',
     name: 'Google Slides',
     api: 'slides',
-    summary: 'Read Google Slides presentations and edit slides.',
+    summary: 'Read Google Slides presentations, slide pages, and thumbnails.',
     scopes: ['presentations.readonly'],
     tools: ['read_presentation', 'read_slide_page', 'read_slide_page_thumbnail'],
     write: {
@@ -230,7 +230,7 @@ const providers = [
     providerId: 'google-tasks',
     name: 'Google Tasks',
     api: 'tasks',
-    summary: 'Read and organize Google tasks and task lists.',
+    summary: 'Read Google tasks and task lists.',
     scopes: ['tasks.readonly'],
     tools: ['get_task', 'list_task_lists', 'list_tasks'],
     write: {
